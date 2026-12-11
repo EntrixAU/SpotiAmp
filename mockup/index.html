@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SpotiAmp — mockup</title>
+  <link rel="stylesheet" href="../css/skin.css">
+</head>
+<body>
+  <div id="desktop"></div>
+  <script type="module">
+    import { setupCanvas, drawTime, drawStatus, drawSmallText, Marquee, COLORS, S } from '../js/lcd.js';
+
+    const html = await (await fetch('../index.html')).text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    document.getElementById('desktop').innerHTML = doc.getElementById('desktop').innerHTML;
+    const $ = (s) => document.querySelector(s);
+
+    const place = (id, x, y, h) => { const w = $(id); w.style.left = x + 'px'; w.style.top = y + 'px'; if (h) w.style.height = h + 'px'; };
+    place('#win-main', 16, 16); place('#win-eq', 16, 132); place('#win-pl', 291, 16, 232);
+    $('#win-main').classList.add('focused', 'playing');
+
+    drawStatus(setupCanvas($('#status'), 9, 9), 'playing');
+    drawTime(setupCanvas($('#time'), 63, 13), { neg: false, mm: '01', ss: '47' });
+    const m = new Marquee($('#marquee'), 154, 12); m.scroll = false;
+    m.setText('3. NEON HARBOR - MIDNIGHT TRANSIT (4:12)'); m.tick(0);
+    drawSmallText(setupCanvas($('#kbps'), 15, 8), '320', 'right');
+    drawSmallText(setupCanvas($('#khz'), 11, 8), '44', 'right');
+
+    // spectrum
+    const v = setupCanvas($('#vis'), 76, 16);
+    v.fillStyle = '#000'; v.fillRect(0, 0, 76 * S, 16 * S);
+    const bars = [9, 13, 15, 14, 12, 13, 11, 10, 11, 9, 8, 9, 7, 6, 6, 5, 4, 3, 2];
+    bars.forEach((h, i) => {
+      for (let y = 0; y < h; y++) {
+        const t = y / 15;
+        v.fillStyle = t > .8 ? '#ff5a36' : t > .55 ? '#e3e34a' : '#1ed760';
+        v.fillRect(i * 4 * S, (15 - y) * S, 3 * S, S);
+      }
+      v.fillStyle = COLORS.peak; v.fillRect(i * 4 * S, (15 - h - 1) * S, 3 * S, S);
+    });
+
+    const setH = (el, val) => { const t = el.querySelector('.thumb'); const w = el.offsetWidth - t.offsetWidth; t.style.left = (val * w) + 'px'; const f = el.querySelector('.fill'); if (f) f.style.width = (val * w + 4) + 'px'; };
+    setH($('#volume'), .78); setH($('#balance'), .5); setH($('#seek'), .42);
+    $('#btn-shuffle').setAttribute('aria-pressed', 'true');
+    $('#btn-repeat').setAttribute('aria-pressed', 'true');
+
+    // EQ
+    const freqs = ['60', '170', '310', '600', '1K', '3K', '6K', '12K', '14K', '16K'];
+    const vals = [.72, .68, .6, .5, .45, .48, .55, .62, .66, .7];
+    const bands = $('#eq-bands');
+    const setV = (el, val) => { const t = el.querySelector('.thumb'); const h = 63 - 7; t.style.top = ((1 - val) * h) + 'px'; const f = el.querySelector('.fill'); const c = (1 - .5) * h + 3; const p = (1 - val) * h + 3; f.style.top = Math.min(c, p) + 'px'; f.style.bottom = 'auto'; f.style.height = Math.abs(c - p) + 'px'; };
+    freqs.forEach((f, i) => {
+      const s = document.createElement('div'); s.className = 'slider v eqs'; s.style.left = (i * 18) + 'px';
+      s.innerHTML = '<div class="fill"></div><div class="thumb"></div>'; bands.appendChild(s); setV(s, vals[i]);
+      const l = document.createElement('span'); l.className = 'band-label'; l.style.left = (i * 18) + 'px'; l.textContent = f; bands.appendChild(l);
+    });
+    setV($('#eq-pre'), .5);
+    const g = setupCanvas($('#eq-graph'), 113, 19);
+    g.fillStyle = '#000'; g.fillRect(0, 0, 113 * S, 19 * S);
+    g.fillStyle = '#0b3d1e'; g.fillRect(0, 9 * S, 113 * S, S);
+    for (let x = 0; x < 113; x++) {
+      const p = x / 112 * 9, i = Math.floor(p), fr = p - i; const val = vals[i] + ((vals[i + 1] ?? vals[i]) - vals[i]) * fr;
+      const y = Math.round((1 - val) * 18); g.fillStyle = y < 6 ? '#e3e34a' : '#1ed760'; g.fillRect(x * S, y * S, S, S);
+    }
+    
+    // Playlist
+    const tracks = [
+      ['Analog Sunrise - Cassette Weather', '3:58'], ['Glass Pilots - Low Orbit', '4:31'],
+      ['Neon Harbor - Midnight Transit', '4:12'], ['The Velvet Static - Dial Tone Heart', '3:20'],
+      ['Mono Lake Club - Paper Satellites', '5:02'], ['Kites Over Tokyo - 東京の夜', '3:47'],
+      ['Ruby Arcade - Insert Coin', '2:59'], ['Saltwater Modem - 56k Dreams', '4:44'],
+      ['Hollow Pines - Weekend Signal', '3:33'], ['Night Bus Choir - Last Stop', '6:10'],
+      ['Copper Moth - Lamplight', '3:15'], ['Delta Polaroid - Summer Grain', '4:05'],
+      ['Static Garden - Bloom FM', '3:51'], ['Lunar Kiosk - Open 24h', '4:22'],
+      ['The Dial-Ups - Handshake', '2:48'], ['Echo Valley Radio - Long Wave', '5:36'],
+      ['Pixel Harbor - Low Tide', '3:12'], ['Marble Fax - Carbon Copy', '4:02'],
+    ];
+    $('#pl-list').innerHTML = tracks.map((t, i) =>
+      `<div class="pl-row${i === 2 ? ' cur sel' : ''}"><span class="t">${i + 1}. ${t[0]}</span><span class="d">${t[1]}</span></div>`).join('');
+    drawSmallText(setupCanvas($('#pl-info'), 68, 8), '4:12/1:13:17', 'left');
+    drawSmallText(setupCanvas($('#pl-time'), 68, 8), '1:47', 'center');
+    $('#pl-title').textContent = 'PLAYLIST: LATE NIGHT DRIVE';
+
+    // annotations
+    const note = (x, y, html) => { const d = document.createElement('div'); d.className = 'mock-label'; d.style.left = x + 'px'; d.style.top = y + 'px'; d.innerHTML = html; document.body.appendChild(d); };
+    note(1150, 40, '<b>Playlist editor</b><br>Double-click to play · drag to scroll · J = jump to track<br>ADD: search Spotify, open a URL, liked songs<br>LIST OPTS: your playlists library<br>Bottom-right grip resizes');
+    note(1150, 160, '<b>Main window</b><br>Real Spotify playback via Web Playback SDK (Premium) or controls your other Spotify devices<br>Keys: Z X C V B, ←/→ seek, ↑/↓ volume, S shuffle, R repeat, L open');
+    note(1150, 290, '<b>Equalizer</b><br>10 bands + preamp, presets. Spotify audio is DRM-protected so the EQ shapes the visualizer; in demo mode (no login) it filters real synthesized audio');
+    note(1150, 420, '<b>Windows</b><br>Drag by title bar · double-click title = windowshade · D = double size · positions remembered');
+  </script>
+</body>
+</html>

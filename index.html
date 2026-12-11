@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SpotiAmp</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A retro, Winamp-style player for Spotify that runs in your browser.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/skin.css">
+  <script src="config.js"></script>
+</head>
+<body>
+  <div id="desktop">
+
+    <!-- ===================== MAIN WINDOW ===================== -->
+    <section class="win" id="win-main" aria-label="SpotiAmp main window" data-win="main">
+      <div class="titlebar" data-drag>
+        <button class="tb-btn tb-menu" id="btn-menu" title="Main menu" aria-label="Main menu"></button>
+        <div class="tb-stripes"></div>
+        <span class="tb-title">SPOTIAMP</span>
+        <div class="tb-stripes"></div>
+        <button class="tb-btn tb-min" data-action="minimize" title="Minimize" aria-label="Minimize"></button>
+        <button class="tb-btn tb-shade" data-action="shade" title="Toggle windowshade mode" aria-label="Windowshade"></button>
+        <button class="tb-btn tb-close" data-action="close-main" title="Close / log out" aria-label="Close"></button>
+      </div>
+
+      <div class="shade-bar">
+        <canvas id="shade-time"></canvas>
+        <canvas id="shade-title"></canvas>
+      </div>
+
+      <div class="body">
+        <div class="lcd" id="lcd">
+          <div class="clutterbar">
+            <button data-clutter="o" title="Options menu" aria-label="Options">O</button>
+            <button data-clutter="a" title="Auto-fit size to window" aria-label="Auto-fit size">A</button>
+            <button data-clutter="i" title="Track info" aria-label="Track info">I</button>
+            <button data-clutter="d" title="Double size" aria-label="Double size">D</button>
+            <button data-clutter="v" title="Visualization mode" aria-label="Visualization mode">V</button>
+          </div>
+          <canvas id="status"></canvas>
+          <canvas id="time" title="Click to toggle elapsed / remaining"></canvas>
+          <canvas id="vis" title="Click to change visualization"></canvas>
+        </div>
+
+        <div class="marquee-box"><canvas id="marquee" title="Drag to scroll, click for track info"></canvas></div>
+
+        <div class="info-row">
+          <canvas id="kbps"></canvas><span class="lbl lbl-kbps">kbps</span>
+          <canvas id="khz"></canvas><span class="lbl lbl-khz">khz</span>
+          <span class="ind" id="ind-mono">mono</span>
+          <span class="ind on" id="ind-stereo">stereo</span>
+        </div>
+
+        <div class="slider h vol" id="volume" role="slider" tabindex="0" aria-label="Volume" title="Volume"><div class="fill"></div><div class="thumb"></div></div>
+        <div class="slider h bal" id="balance" role="slider" tabindex="0" aria-label="Balance (visual only)" title="Balance (visual only - Spotify has no balance control)"><div class="fill"></div><div class="thumb"></div></div>
+        <button class="tbtn" id="btn-eq" aria-pressed="true" title="Toggle equalizer window">EQ</button>
+        <button class="tbtn" id="btn-pl" aria-pressed="true" title="Toggle playlist editor">PL</button>
+
+        <div class="slider h seek" id="seek" role="slider" tabindex="0" aria-label="Seek" title="Seek"><div class="thumb"></div></div>
+
+        <div class="transport">
+          <button class="cbtn prev" id="btn-prev" title="Previous (Z)" aria-label="Previous"><i></i></button>
+          <button class="cbtn play" id="btn-play" title="Play (X)" aria-label="Play"><i></i></button>
+          <button class="cbtn pause" id="btn-pause" title="Pause (C)" aria-label="Pause"><i></i></button>
+          <button class="cbtn stop" id="btn-stop" title="Stop (V)" aria-label="Stop"><i></i></button>
+          <button class="cbtn next" id="btn-next" title="Next (B)" aria-label="Next"><i></i></button>
+          <button class="cbtn eject" id="btn-eject" title="Open: search, playlists, liked songs (L)" aria-label="Open"><i></i></button>
+        </div>
+        <button class="tbtn wide" id="btn-shuffle" aria-pressed="false" title="Shuffle (S)">SHUFFLE</button>
+        <button class="tbtn rep" id="btn-repeat" aria-pressed="false" title="Repeat (R): off / all / one"><span class="rep-icon"></span><span class="rep-one">1</span></button>
+        <button class="logo" id="btn-about" title="About SpotiAmp" aria-label="About"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7"/><path d="M9.2 2.8 5 8.6h2.9L6.6 13.2l4.4-6H8.1z"/></svg></button>
+      </div>
+    </section>
+
+    <!-- ===================== EQUALIZER ===================== -->
+    <section class="win" id="win-eq" aria-label="Equalizer" data-win="eq">
+      <div class="titlebar" data-drag>
+        <div class="tb-stripes"></div>
+        <span class="tb-title">SPOTIAMP EQUALIZER</span>
+        <div class="tb-stripes"></div>
+        <button class="tb-btn tb-close" data-action="close-eq" title="Close" aria-label="Close equalizer"></button>
+      </div>
+      <div class="body">
+        <button class="tbtn eq-on" id="eq-on" aria-pressed="true" title="Enable equalizer">ON</button>
+        <button class="tbtn eq-auto" id="eq-auto" aria-pressed="false" title="Auto-load preset per genre">AUTO</button>
+        <canvas id="eq-graph" title="EQ curve"></canvas>
+        <button class="tbtn eq-presets" id="eq-presets" title="Presets">PRESETS</button>
+        <div class="eq-scale"><span>+12db</span><span>+0db</span><span>-12db</span></div>
+        <div class="slider v eqs preamp" id="eq-pre" role="slider" tabindex="0" aria-label="Preamp" title="Preamp"><div class="fill"></div><div class="thumb"></div></div>
+        <div class="eq-bands" id="eq-bands"></div>
+        <div class="eq-labels"><span>PREAMP</span></div>
+              </div>
+    </section>
+
+    <!-- ===================== PLAYLIST EDITOR ===================== -->
+    <section class="win" id="win-pl" aria-label="Playlist editor" data-win="pl">
+      <div class="titlebar" data-drag>
+        <div class="tb-stripes"></div>
+        <span class="tb-title" id="pl-title">SPOTIAMP PLAYLIST</span>
+        <div class="tb-stripes"></div>
+        <button class="tb-btn tb-shade" data-action="shade-pl" title="Toggle windowshade mode" aria-label="Windowshade playlist"></button>
+        <button class="tb-btn tb-close" data-action="close-pl" title="Close" aria-label="Close playlist"></button>
+      </div>
+      <div class="body">
+        <div class="pl-list" id="pl-list" role="listbox" tabindex="0" aria-label="Tracks"></div>
+        <div class="pl-scroll" id="pl-scroll"><div class="pl-scroll-thumb"></div></div>
+        <div class="pl-bottom">
+          <div class="pl-btns">
+            <button class="mbtn" data-plmenu="add" title="Add tracks">ADD</button>
+            <button class="mbtn" data-plmenu="rem" title="Remove tracks">REM</button>
+            <button class="mbtn" data-plmenu="sel" title="Selection">SEL</button>
+            <button class="mbtn" data-plmenu="misc" title="Sort / misc">MISC</button>
+          </div>
+          <div class="pl-mini">
+            <canvas id="pl-info" title="Selected / total running time"></canvas>
+            <div class="pl-mini-transport">
+              <button data-mini="prev" aria-label="Previous"></button>
+              <button data-mini="play" aria-label="Play"></button>
+              <button data-mini="pause" aria-label="Pause"></button>
+              <button data-mini="stop" aria-label="Stop"></button>
+              <button data-mini="next" aria-label="Next"></button>
+              <button data-mini="eject" aria-label="Open"></button>
+            </div>
+            <canvas id="pl-time"></canvas>
+          </div>
+          <button class="mbtn list" data-plmenu="list" title="Library: playlists, liked songs, search">LIST OPTS</button>
+          <div class="pl-resize" id="pl-resize" title="Resize"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- popup menu + dialogs are created dynamically -->
+  <div id="menu-layer"></div>
+  <div id="dialog-layer"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
