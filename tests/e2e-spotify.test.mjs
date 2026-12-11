@@ -49,6 +49,8 @@ async function mockSpotify(ctx, { premium = true, sdk = true } = {}) {
     calls.push({ method: req.method(), path: p, query: Object.fromEntries(url.searchParams), body: req.postData() ? JSON.parse(req.postData()) : null, auth: req.headers().authorization });
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (p === '/me') return json({ id: 'u1', display_name: 'Test User', product: premium ? 'premium' : 'free' });
+    if (p === '/me/playlists' && req.method() === 'POST') return json({ id: 'newpl', uri: 'spotify:playlist:newpl', name: JSON.parse(req.postData()).name }, 201);
+    if (p === '/playlists/newpl/items') return json({ snapshot_id: 's1' }, 201);
     if (p === '/me/playlists') return json({ items: [
       { id: 'pl1', uri: 'spotify:playlist:pl1', name: 'Road Trip', owner: { display_name: 'Test User' }, items: { total: 3 }, images: [] },
       { id: 'pl2', uri: 'spotify:playlist:pl2', name: 'Old Faves', owner: { display_name: 'Test User' }, tracks: { total: 1 }, images: [] },
@@ -76,15 +78,15 @@ async function mockSpotify(ctx, { premium = true, sdk = true } = {}) {
   return calls;
 }
 
-async function loggedInContext({ expired = false } = {}) {
+async function loggedInContext({ expired = false, scope } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 800 } });
-  await ctx.addInitScript(([id, expired]) => {
+  await ctx.addInitScript(([id, expired, scope]) => {
     if (sessionStorage.getItem('__init')) return;
     sessionStorage.setItem('__init', '1');
     localStorage.setItem('spotiamp.clientId', id);
     localStorage.setItem('spotiamp.welcomed', '1');
-    localStorage.setItem('spotiamp.token', JSON.stringify({ access_token: 'tok1', refresh_token: 'ref1', expires_at: expired ? Date.now() - 1000 : Date.now() + 3600e3 }));
-  }, [CLIENT_ID, expired]);
+    localStorage.setItem('spotiamp.token', JSON.stringify({ access_token: 'tok1', refresh_token: 'ref1', expires_at: expired ? Date.now() - 1000 : Date.now() + 3600e3, ...(scope ? { scope } : {}) }));
+  }, [CLIENT_ID, expired, scope]);
   return ctx;
 }
 
@@ -301,5 +303,52 @@ test('PKCE login: connect -> Spotify authorize -> redirect back -> token exchang
   await page.click('.menu-item:has-text("Log out")');
   await waitFor(page, () => window.spotiamp.mode === 'demo');
   assert.equal(await page.evaluate(() => localStorage.getItem('spotiamp.token')), null);
+  await ctx.close();
+});
+
+test('queue next (Q) and Save to Spotify create a real Spotify queue entry / playlist', async () => {
+  const ctx = await loggedInContext();
+  const calls = await mockSpotify(ctx);
+  const page = await ctx.newPage();
+  const errors = trackErrors(page);
+  await page.goto(server.url);
+  await page.waitForSelector('#library-dialog .results li');
+  await page.click('#library-dialog .results li:has-text("Road Trip") button[data-a="load"]');
+  await page.waitForSelector('#library-dialog', { state: 'detached' });
+
+  await page.click('.pl-row[data-i="1"]');
+  await page.keyboard.press('q');
+  await waitFor(page, () => true);
+  await page.waitForTimeout(100);
+  const q = calls.find((c) => c.method === 'POST' && c.path === '/me/player/queue');
+  assert.ok(q, 'queue request sent');
+  assert.equal(q.query.uri, 'spotify:track:t2');
+  assert.equal(q.query.device_id, 'dev123');
+
+  await page.click('[data-plmenu="list"]');
+  await page.click('.menu-item:has-text("Save to Spotify")');
+  await page.fill('#prompt-in', 'Road Trip copy');
+  await page.click('#prompt-ok');
+  await page.waitForSelector('#toast:has-text("Saved")');
+  const create = calls.find((c) => c.method === 'POST' && c.path === '/me/playlists');
+  assert.equal(create.body.name, 'Road Trip copy');
+  const add = calls.find((c) => c.method === 'POST' && c.path === '/playlists/newpl/items');
+  assert.deepEqual(add.body.uris, ['spotify:track:t1', 'spotify:track:t2']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Save to Spotify with an old login asks to reconnect for the new permission', async () => {
+  const ctx = await loggedInContext({ scope: 'streaming user-read-private' });
+  const calls = await mockSpotify(ctx);
+  const page = await ctx.newPage();
+  await page.goto(server.url);
+  await page.waitForSelector('#library-dialog .results li');
+  await page.click('#library-dialog .results li:has-text("Road Trip") button[data-a="load"]');
+  await page.waitForSelector('#library-dialog', { state: 'detached' });
+  await page.click('[data-plmenu="list"]');
+  await page.click('.menu-item:has-text("Save to Spotify")');
+  await page.waitForSelector('.dialog:has-text("Permission needed")');
+  assert.ok(!calls.some((c) => c.method === 'POST' && c.path === '/me/playlists'));
   await ctx.close();
 });

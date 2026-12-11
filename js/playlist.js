@@ -4,7 +4,7 @@ import { formatClock } from './lcd.js';
 const ROW = 9;
 
 export class PlaylistView {
-  constructor({ list, scroll, onPlay, onChange }) {
+  constructor({ list, scroll, onPlay, onChange, showNumbers = true }) {
     this.list = list;
     this.scroll = scroll;
     this.thumb = scroll.querySelector('.pl-scroll-thumb');
@@ -19,6 +19,7 @@ export class PlaylistView {
     this.current = -1;
     this.top = 0;
     this._lastTap = { i: -1, t: 0 };
+    this.showNumbers = showNumbers !== false;
     this._bind();
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.render()).observe(list);
   }
@@ -83,7 +84,7 @@ export class PlaylistView {
         r.dataset.i = i;
         r.setAttribute('aria-selected', String(this.sel.has(i)));
         if (i === this.current) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current');
-        r.firstChild.textContent = `${i + 1}. ${t.artist} - ${t.title}`;
+        r.firstChild.textContent = `${this.showNumbers ? `${i + 1}. ` : ''}${t.artist} - ${t.title}`;
         r.lastChild.textContent = t.durationMs ? formatClock(t.durationMs) : '';
         r.title = `${t.artist} - ${t.title}${t.album ? `\n${t.album}` : ''}`;
       }
@@ -141,6 +142,25 @@ export class PlaylistView {
     this.tracks = a; this.sel.clear(); this.contextUri = null; this.render(); this.onChange();
   }
 
+  /** Move the selected rows by `delta` positions (keeps their order). */
+  moveSelection(delta) {
+    if (!this.sel.size || !delta) return false;
+    const idx = [...this.sel].sort((a, b) => a - b);
+    if (idx[0] + delta < 0 || idx[idx.length - 1] + delta >= this.tracks.length) return false;
+    const moving = idx.map((i) => this.tracks[i]);
+    const rest = this.tracks.filter((_, i) => !this.sel.has(i));
+    const insertAt = idx[0] + delta;
+    rest.splice(insertAt, 0, ...moving);
+    this.tracks = rest;
+    this.sel = new Set(moving.map((_, k) => insertAt + k));
+    this.cursor = Math.max(0, Math.min(this.tracks.length - 1, this.cursor + delta));
+    this.anchor = this.cursor;
+    this.contextUri = null; // order no longer matches the Spotify playlist/album
+    this.ensureVisible(this.cursor);
+    this.render(); this.onChange();
+    return true;
+  }
+
   selectOnly(i) {
     this.sel = new Set([i]);
     this.cursor = this.anchor = i;
@@ -181,6 +201,19 @@ export class PlaylistView {
         if (this._lastTap.i === i && now - this._lastTap.t < 400) { this._lastTap = { i: -1, t: 0 }; this.onPlay(i); }
         else this._lastTap = { i, t: now };
       }
+      // mouse: drag selected rows to reorder (like the classic playlist editor)
+      if (e.pointerType !== 'touch' && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.button === 0) {
+        let last = i;
+        L.setPointerCapture?.(e.pointerId);
+        const move = (ev) => {
+          const j = Math.max(0, Math.min(this.tracks.length - 1, this._rowFromEvent(ev) < 0 ? (ev.clientY < L.getBoundingClientRect().top ? this.top - 1 : this.top + this.rows) : this._rowFromEvent(ev)));
+          if (j !== last && this.moveSelection(j - last)) last = j;
+        };
+        const up = () => { L.removeEventListener('pointermove', move); L.removeEventListener('pointerup', up); L.removeEventListener('pointercancel', up); };
+        L.addEventListener('pointermove', move);
+        L.addEventListener('pointerup', up);
+        L.addEventListener('pointercancel', up);
+      }
       // touch drag-to-scroll
       if (e.pointerType === 'touch') {
         const sy = e.clientY; const t0 = this.top;
@@ -199,6 +232,7 @@ export class PlaylistView {
       if (!n) return;
       let c = this.cursor < 0 ? 0 : this.cursor;
       const k = e.key;
+      if (e.altKey && (k === 'ArrowDown' || k === 'ArrowUp')) { e.preventDefault(); e.stopPropagation(); this.moveSelection(k === 'ArrowDown' ? 1 : -1); return; }
       if (k === 'ArrowDown') c = Math.min(n - 1, c + 1);
       else if (k === 'ArrowUp') c = Math.max(0, c - 1);
       else if (k === 'PageDown') c = Math.min(n - 1, c + this.rows);

@@ -7,7 +7,7 @@ import { normaliseTrack } from '../api.js';
 const SDK_URL = 'https://sdk.scdn.co/spotify-player.js';
 const REPEAT = ['off', 'context', 'track'];
 
-function loadSdk(timeoutMs = 12000) {
+export function loadSdk(timeoutMs = 12000) {
   if (globalThis.Spotify?.Player) return Promise.resolve(globalThis.Spotify);
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('Spotify player SDK did not load')), timeoutMs);
@@ -24,6 +24,28 @@ function loadSdk(timeoutMs = 12000) {
       s.onerror = () => { clearTimeout(t); reject(new Error('Could not load the Spotify player SDK')); };
       document.head.appendChild(s);
     }
+  });
+}
+
+/** Create (but don't connect) a Web Playback SDK player named "SpotiAmp". */
+export function createSdkPlayer(Spotify, getToken, volume = 0.8) {
+  return new Spotify.Player({
+    name: 'SpotiAmp',
+    getOAuthToken: (cb) => { getToken().then(cb, () => {}); },
+    volume,
+  });
+}
+
+/** Connect an SDK player; resolves with its device id. */
+export function connectSdkPlayer(player, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timed out connecting')), timeoutMs);
+    const fail = (prefix) => ({ message }) => { clearTimeout(timer); reject(new Error(prefix + message)); };
+    player.addListener('ready', ({ device_id }) => { clearTimeout(timer); resolve(device_id); });
+    player.addListener('initialization_error', fail(''));
+    player.addListener('authentication_error', fail('authentication: '));
+    player.addListener('account_error', fail('Spotify Premium is required: '));
+    player.connect().then((ok) => { if (!ok) { clearTimeout(timer); reject(new Error('could not connect')); } });
   });
 }
 
@@ -58,30 +80,68 @@ export class SpotifyPlayer extends BasePlayer {
 
   async _initSdk() {
     const Spotify = await loadSdk();
-    await new Promise((resolve, reject) => {
-      const player = new Spotify.Player({
-        name: 'SpotiAmp',
-        getOAuthToken: (cb) => { this.getToken().then(cb, () => {}); },
-        volume: this.state.volume,
-      });
-      this.sdk = player;
-      const timer = setTimeout(() => reject(new Error('timed out connecting')), 15000);
-      player.addListener('ready', ({ device_id }) => {
-        clearTimeout(timer);
-        this.deviceId = device_id;
-        this.local = true;
-        this.emit({ ready: true, device: 'SpotiAmp (this browser)' });
-        resolve();
-      });
-      player.addListener('not_ready', () => { this.emit({ ready: false }); });
-      player.addListener('player_state_changed', (st) => this._fromSdk(st));
-      player.addListener('initialization_error', ({ message }) => { clearTimeout(timer); reject(new Error(message)); });
-      player.addListener('authentication_error', ({ message }) => { clearTimeout(timer); reject(new Error('authentication: ' + message)); });
-      player.addListener('account_error', ({ message }) => { clearTimeout(timer); reject(new Error('Spotify Premium is required (' + message + ')')); });
-      player.addListener('playback_error', ({ message }) => this.error('Playback error: ' + message));
-      player.addListener('autoplay_failed', () => this.error('Browser blocked autoplay - press Play'));
-      player.connect().then((ok) => { if (!ok) { clearTimeout(timer); reject(new Error('could not connect')); } });
-    });
+    const player = createSdkPlayer(Spotify, this.getToken, this.state.volume);
+    this.deviceLabel = 'SpotiAmp (this browser)';
+    this._attach(player);
+    const id = await connectSdkPlayer(player);
+    this._onReady(id);
+  }
+
+  _onReady(deviceId) {
+    this.deviceId = deviceId;
+    this.local = true;
+    this.emit({ ready: true, device: this.deviceLabel });
+  }
+
+  /** Wire our listeners to an SDK player (ours, or the audio-engine tab's). */
+  _attach(player) {
+    this._detach();
+    this.sdk = player;
+    this._handlers = {
+      ready: ({ device_id }) => this._onReady(device_id),
+      not_ready: () => this.emit({ ready: false }),
+      player_state_changed: (st) => this._fromSdk(st),
+      playback_error: ({ message }) => this.error('Playback error: ' + message),
+      autoplay_failed: () => this.error('Browser blocked autoplay - press Play'),
+    };
+    for (const [e, h] of Object.entries(this._handlers)) player.addListener(e, h);
+  }
+
+  _detach() {
+    if (this.sdk && this._handlers) {
+      for (const [e, h] of Object.entries(this._handlers)) { try { this.sdk.removeListener(e, h); } catch { /* ignore */ } }
+    }
+    this._handlers = null;
+  }
+
+  /**
+   * Hand playback to the SDK player running in the audio-engine tab (whose
+   * audio SpotiAmp captures for live EQ). Disconnects our in-page device.
+   */
+  async useEngine(enginePlayer, deviceId) {
+    const wasPlaying = this.state.status === 'playing';
+    const old = this.sdk;
+    this._detach();
+    if (old && old !== enginePlayer) { try { old.disconnect(); } catch { /* ignore */ } }
+    this.deviceLabel = 'SpotiAmp audio engine (live EQ)';
+    this._attach(enginePlayer);
+    this._onReady(deviceId);
+    try { await this.api.transfer(deviceId, wasPlaying); } catch { /* nothing to transfer yet */ }
+  }
+
+  /** Back to a device inside this page (after live EQ is switched off). */
+  async useLocal() {
+    const wasPlaying = this.state.status === 'playing';
+    this._detach();
+    this.sdk = null;
+    this.local = false;
+    try {
+      await this._initSdk();
+      await this.api.transfer(this.deviceId, wasPlaying).catch(() => {});
+    } catch (e) {
+      this.error(`Browser playback unavailable (${e.message}). Controlling your other Spotify devices instead.`);
+      this.emit({ device: 'remote' });
+    }
   }
 
   /** Must be called synchronously inside a user gesture (mobile/Safari autoplay). */
@@ -107,7 +167,7 @@ export class SpotifyPlayer extends BasePlayer {
       shuffle: !!st.shuffle,
       repeat: REPEAT[st.repeat_mode] || 'off',
       buffering: !!st.loading,
-      device: 'SpotiAmp (this browser)',
+      device: this.deviceLabel || 'SpotiAmp (this browser)',
     });
     this.syncIndex();
   }
@@ -256,18 +316,24 @@ export class SpotifyPlayer extends BasePlayer {
     await this._call(() => this.api.repeat(mode, this._dev));
   }
 
+  async enqueue(track) {
+    if (!track?.uri?.startsWith('spotify:')) return;
+    await this._call(() => this.api.queue(track.uri, this._dev));
+  }
+
   async devices() { return this.api.devices(); }
 
   async transferTo(id) {
     const playing = this.state.status === 'playing';
     await this.api.transfer(id, playing);
     this.local = id === this.deviceId;
-    this.emit({ device: this.local ? 'SpotiAmp (this browser)' : 'remote' });
+    this.emit({ device: this.local ? this.deviceLabel : 'remote' });
     setTimeout(() => this._poll(), 800);
   }
 
   destroy() {
     clearInterval(this.pollTimer);
+    this._detach();
     try { this.sdk?.disconnect(); } catch { /* ignore */ }
   }
 }

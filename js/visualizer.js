@@ -1,12 +1,18 @@
 // Spectrum analyser / oscilloscope in the main window LCD (76 x 16 logical px).
-// Demo mode feeds real FFT data; Spotify audio is DRM-protected and can't be
-// analysed, so in Spotify mode we synthesize a plausible, beat-pulsing spectrum
-// shaped by the EQ and volume.
+// Uses real FFT data whenever audio passes through Web Audio (demo mode, or
+// Spotify with Live EQ). Plain Spotify playback is DRM-protected and can't be
+// analysed, so then we synthesize a plausible, beat-pulsing spectrum shaped by
+// the EQ and volume.
 import { setupCanvas, S, COLORS } from './lcd.js';
 
-const W = 76, H = 16, BARS = 19;
+const W = 76, H = 16;
 const MODES = ['spectrum', 'scope', 'off'];
-const BAND_FREQS = Array.from({ length: BARS }, (_, i) => 40 * Math.pow(16000 / 40, i / (BARS - 1)));
+const KEY = 'spotiamp.vis.v2';
+export const FALLOFF = [0.6, 1.2, 2.2, 3.5, 5.5]; // levels per second (slowest..fastest)
+export const PEAK_FALLOFF = [0.15, 0.35, 0.8, 1.5, 2.6];
+export const VIS_DEFAULTS = { mode: 'spectrum', style: 'normal', bands: 'thick', peaks: true, falloff: 2, peakFalloff: 2, scope: 'lines' };
+
+const bandFreqs = (n) => Array.from({ length: n }, (_, i) => 40 * Math.pow(16000 / 40, i / (n - 1)));
 
 export class Visualizer {
   constructor(canvas, { getAnalyser, getState, getEqGain }) {
@@ -14,12 +20,11 @@ export class Visualizer {
     this.getAnalyser = getAnalyser;
     this.getState = getState;
     this.getEqGain = getEqGain || (() => 1);
-    this.mode = localStorage.getItem('spotiamp.vis') || 'spectrum';
-    if (!MODES.includes(this.mode)) this.mode = 'spectrum';
-    this.levels = new Float32Array(BARS);
-    this.peaks = new Float32Array(BARS);
-    this.peakHold = new Float32Array(BARS);
-    this.noise = new Float32Array(BARS);
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* ignore */ }
+    this.opts = { ...VIS_DEFAULTS, ...saved };
+    if (!MODES.includes(this.opts.mode)) this.opts.mode = 'spectrum';
+    this._alloc();
     this.freq = null;
     this.wave = null;
     this.phase = 0;
@@ -27,26 +32,45 @@ export class Visualizer {
     canvas.addEventListener('click', () => this.cycle());
   }
 
-  cycle() {
-    this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length];
-    localStorage.setItem('spotiamp.vis', this.mode);
-    return this.mode;
-  }
-  setMode(m) { if (MODES.includes(m)) { this.mode = m; localStorage.setItem('spotiamp.vis', m); } }
+  get mode() { return this.opts.mode; }
+  get bars() { return this.opts.bands === 'thin' ? 38 : 19; }
 
-  /** Returns target levels 0..1 for each bar. */
-  _targets(now, dt) {
+  _alloc() {
+    const n = this.bars;
+    this.levels = new Float32Array(n);
+    this.peaks = new Float32Array(n);
+    this.peakHold = new Float32Array(n);
+    this.noise = new Float32Array(n);
+    this.freqs = bandFreqs(n);
+  }
+
+  set(patch) {
+    const prevBars = this.bars;
+    Object.assign(this.opts, patch);
+    if (this.bars !== prevBars) this._alloc();
+    try { localStorage.setItem(KEY, JSON.stringify(this.opts)); } catch { /* ignore */ }
+  }
+  cycle() {
+    this.set({ mode: MODES[(MODES.indexOf(this.opts.mode) + 1) % MODES.length] });
+    return this.opts.mode;
+  }
+  setMode(m) { if (MODES.includes(m)) this.set({ mode: m }); }
+
+  /** Target levels 0..1 for each bar. */
+  _targets(dt) {
+    const n = this.bars;
     const st = this.getState();
-    const out = new Float32Array(BARS);
+    const out = new Float32Array(n);
     const playing = st.status === 'playing';
     const an = this.getAnalyser();
     if (an && playing) {
       if (!this.freq || this.freq.length !== an.frequencyBinCount) this.freq = new Uint8Array(an.frequencyBinCount);
       an.getByteFrequencyData(this.freq);
       const nyq = an.context.sampleRate / 2;
-      for (let i = 0; i < BARS; i++) {
-        const lo = i === 0 ? 20 : Math.sqrt(BAND_FREQS[i - 1] * BAND_FREQS[i]);
-        const hi = i === BARS - 1 ? 18000 : Math.sqrt(BAND_FREQS[i] * BAND_FREQS[i + 1]);
+      const f = this.freqs;
+      for (let i = 0; i < n; i++) {
+        const lo = i === 0 ? 20 : Math.sqrt(f[i - 1] * f[i]);
+        const hi = i === n - 1 ? 18000 : Math.sqrt(f[i] * f[i + 1]);
         const a = Math.max(0, Math.floor(lo / nyq * this.freq.length));
         const b = Math.max(a + 1, Math.ceil(hi / nyq * this.freq.length));
         let m = 0;
@@ -56,23 +80,25 @@ export class Visualizer {
       return out;
     }
     if (!playing || st.mode === 'demo') return out;
-    // Simulated spectrum for DRM audio.
+    // Simulated spectrum (DRM audio that isn't being captured).
     const bpm = 118;
     const pos = (st.positionNow ?? 0) / 1000;
     const beat = (pos * bpm / 60) % 1;
     const kick = Math.exp(-beat * 7);
     const snare = Math.exp(-(((pos * bpm / 60) + 0.5) % 2) * 5);
     const vol = Math.max(0.15, st.volume ?? 0.8);
-    for (let i = 0; i < BARS; i++) {
+    for (let i = 0; i < n; i++) {
       this.noise[i] += ((Math.random() - 0.5) * 0.9 - this.noise[i] * 0.6) * Math.min(1, dt / 60);
-      const x = i / (BARS - 1);
+      const x = i / (n - 1);
       let v = 0.72 - x * 0.45 + this.noise[i];
       v += (1 - x) * (1 - x) * kick * 0.35 + (x > 0.35 && x < 0.8 ? snare * 0.25 : 0) + (x > 0.7 ? Math.random() * 0.12 : 0);
-      v *= this.getEqGain(BAND_FREQS[i]);
+      v *= this.getEqGain(this.freqs[i]);
       out[i] = Math.max(0, Math.min(1, v * (0.55 + vol * 0.5)));
     }
     return out;
   }
+
+  _heightColor(t) { return t > 0.8 ? COLORS.hot : t > 0.55 ? COLORS.mid : COLORS.lit; }
 
   draw(now) {
     const dt = Math.min(100, now - this.last);
@@ -80,29 +106,37 @@ export class Visualizer {
     const c = this.ctx;
     c.fillStyle = COLORS.bg;
     c.fillRect(0, 0, W * S, H * S);
-    if (this.mode === 'off') return;
-    if (this.mode === 'scope') return this._scope(now);
-    const tgt = this._targets(now, dt);
-    const fall = dt / 1000 * 2.2;
-    for (let i = 0; i < BARS; i++) {
+    if (this.opts.mode === 'off') return;
+    if (this.opts.mode === 'scope') return this._scope();
+    const n = this.bars;
+    const bw = n === 19 ? 3 : 1;
+    const step = n === 19 ? 4 : 2;
+    const tgt = this._targets(dt);
+    const fall = dt / 1000 * FALLOFF[this.opts.falloff];
+    const pfall = dt / 1000 * PEAK_FALLOFF[this.opts.peakFalloff];
+    for (let i = 0; i < n; i++) {
       this.levels[i] = Math.max(tgt[i], this.levels[i] - fall);
       if (this.levels[i] >= this.peaks[i]) { this.peaks[i] = this.levels[i]; this.peakHold[i] = 300; }
-      else if ((this.peakHold[i] -= dt) <= 0) this.peaks[i] = Math.max(0, this.peaks[i] - dt / 1000 * 0.9);
+      else if ((this.peakHold[i] -= dt) <= 0) this.peaks[i] = Math.max(0, this.peaks[i] - pfall);
       const h = Math.round(this.levels[i] * H);
+      const x = i * step * S;
       for (let y = 0; y < h; y++) {
-        const t = y / (H - 1);
-        c.fillStyle = t > 0.8 ? '#ff5a36' : t > 0.55 ? '#e3e34a' : '#1ed760';
-        c.fillRect(i * 4 * S, (H - 1 - y) * S, 3 * S, S);
+        let col;
+        if (this.opts.style === 'fire') col = this._heightColor(1 - (h - 1 - y) / (H - 1)); // brightest at the tip
+        else if (this.opts.style === 'line') col = this._heightColor(h / H);
+        else col = this._heightColor(y / (H - 1));
+        c.fillStyle = col;
+        c.fillRect(x, (H - 1 - y) * S, bw * S, S);
       }
       const p = Math.round(this.peaks[i] * H);
-      if (p > 0) {
+      if (this.opts.peaks && p > 0) {
         c.fillStyle = COLORS.peak;
-        c.fillRect(i * 4 * S, Math.max(0, H - 1 - p) * S, 3 * S, S);
+        c.fillRect(x, Math.max(0, H - 1 - p) * S, bw * S, S);
       }
     }
   }
 
-  _scope(now) {
+  _scope() {
     const c = this.ctx;
     const st = this.getState();
     const an = this.getAnalyser();
@@ -121,14 +155,17 @@ export class Visualizer {
         }
       }
     }
+    const mid = Math.floor(H / 2);
     let prev = null;
     for (let x = 0; x < W; x++) {
       const y = Math.max(0, Math.min(H - 1, Math.round(H / 2 - ys[x] * (H / 2) * 1.6)));
-      const a = prev === null ? y : prev;
-      const lo = Math.min(a, y), hi = Math.max(a, y);
+      let lo, hi;
+      if (this.opts.scope === 'dots') { lo = hi = y; }
+      else if (this.opts.scope === 'solid') { lo = Math.min(mid, y); hi = Math.max(mid, y); }
+      else { const a = prev === null ? y : prev; lo = Math.min(a, y); hi = Math.max(a, y); }
       for (let yy = lo; yy <= hi; yy++) {
         const d = Math.abs(yy - H / 2) / (H / 2);
-        c.fillStyle = d > 0.75 ? '#ff5a36' : d > 0.45 ? '#e3e34a' : '#1ed760';
+        c.fillStyle = d > 0.75 ? COLORS.hot : d > 0.45 ? COLORS.mid : COLORS.lit;
         c.fillRect(x * S, yy * S, S, S);
       }
       prev = y;

@@ -1,10 +1,12 @@
 // 10-band graphic equalizer window.
 import { Slider } from './ui/slider.js';
 import { setupCanvas, S, COLORS } from './lcd.js';
-import { EQ_FREQS } from './players/synth.js';
+import { drawText } from './font.js';
+import { EQ_FREQS } from './audio/eq-chain.js';
 
 const LABELS = ['60', '170', '310', '600', '1K', '3K', '6K', '12K', '14K', '16K'];
 const KEY = 'spotiamp.eq';
+const USER_KEY = 'spotiamp.eq.user';
 
 // dB values for 10 bands; original presets in the spirit of the classics.
 export const PRESETS = {
@@ -49,6 +51,44 @@ export function presetForGenres(genres = []) {
   return 'Flat';
 }
 
+// ---- Winamp .EQF preset library files ------------------------------------
+// Header "Winamp EQ library file v1.1" 0x1A "!--", then per preset: a 257-byte
+// NUL-padded name and 11 bytes (10 bands, then preamp). Byte 0 = +12 dB,
+// byte 63 = -12 dB.
+const EQF_HEADER = 'Winamp EQ library file v1.1\x1a!--';
+const EQF_NAME = 257;
+const byteToDb = (b) => Math.round(((63 - Math.max(0, Math.min(63, b))) / 63 * 24 - 12) * 10) / 10;
+const dbToByte = (db) => Math.max(0, Math.min(63, Math.round(63 - (Math.max(-12, Math.min(12, db)) + 12) / 24 * 63)));
+
+export function parseEqf(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const head = String.fromCharCode(...bytes.slice(0, EQF_HEADER.length));
+  if (!head.startsWith('Winamp EQ library file')) throw new Error('Not a Winamp EQ preset file (.eqf)');
+  const out = [];
+  for (let o = EQF_HEADER.length; o + EQF_NAME + 11 <= bytes.length; o += EQF_NAME + 11) {
+    let name = '';
+    for (let i = 0; i < EQF_NAME && bytes[o + i]; i++) name += String.fromCharCode(bytes[o + i]);
+    const v = bytes.slice(o + EQF_NAME, o + EQF_NAME + 11);
+    out.push({ name: name || 'Untitled', bands: [...v.slice(0, 10)].map(byteToDb), preamp: byteToDb(v[10]) });
+  }
+  if (!out.length) throw new Error('The .eqf file contains no presets');
+  return out;
+}
+
+export function buildEqf(presets) {
+  const size = EQF_HEADER.length + presets.length * (EQF_NAME + 11);
+  const bytes = new Uint8Array(size);
+  for (let i = 0; i < EQF_HEADER.length; i++) bytes[i] = EQF_HEADER.charCodeAt(i);
+  presets.forEach((p, k) => {
+    const o = EQF_HEADER.length + k * (EQF_NAME + 11);
+    const name = String(p.name).replace(/[^\x20-\x7e]/g, '?').slice(0, EQF_NAME - 1);
+    for (let i = 0; i < name.length; i++) bytes[o + i] = name.charCodeAt(i);
+    p.bands.forEach((db, i) => { bytes[o + EQF_NAME + i] = dbToByte(db); });
+    bytes[o + EQF_NAME + 10] = dbToByte(p.preamp || 0);
+  });
+  return bytes;
+}
+
 const toDb = (v) => Math.round((v - 0.5) * 24 * 10) / 10;
 const toV = (db) => db / 24 + 0.5;
 
@@ -58,6 +98,8 @@ export class Equalizer {
     this.onChange = onChange || (() => {});
     const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } })();
     this.state = { on: true, auto: false, preamp: 0, bands: new Array(10).fill(0), preset: 'Flat', ...(saved || {}) };
+    this.userPresets = (() => { try { return JSON.parse(localStorage.getItem(USER_KEY) || '{}'); } catch { return {}; } })();
+    this.status = '';
     this.graph = setupCanvas(root.querySelector('#eq-graph'), 113, 19);
     this.btnOn = root.querySelector('#eq-on');
     this.btnAuto = root.querySelector('#eq-auto');
@@ -105,19 +147,46 @@ export class Equalizer {
   }
 
   applyPreset(name) {
-    const p = PRESETS[name];
-    if (!p) return;
-    this.state.bands = [...p];
-    this.state.preset = name;
-    this.sliders.forEach((s, i) => { s.value = toV(p[i]); });
+    const user = this.userPresets[name];
+    const bands = user ? user.bands : PRESETS[name];
+    if (!bands) return;
+    this.setValues({ bands, preamp: user ? user.preamp : this.state.preamp }, name);
+  }
+
+  /** Set all bands (+ preamp) at once. */
+  setValues({ bands, preamp }, presetName = 'Custom') {
+    this.state.bands = bands.map((b) => Math.max(-12, Math.min(12, Number(b) || 0)));
+    this.state.preamp = Math.max(-12, Math.min(12, Number(preamp) || 0));
+    this.state.preset = presetName;
+    this.sliders.forEach((s, i) => { s.value = toV(this.state.bands[i]); });
+    this.pre.value = toV(this.state.preamp);
     this._changed();
   }
 
-  reset() {
-    this.state.preamp = 0;
-    this.pre.value = 0.5;
-    this.applyPreset('Flat');
+  // ---- user presets
+  _saveUser() { try { localStorage.setItem(USER_KEY, JSON.stringify(this.userPresets)); } catch { /* quota */ } }
+  saveUserPreset(name) {
+    this.userPresets[name] = { bands: [...this.state.bands], preamp: this.state.preamp };
+    this.state.preset = name;
+    this._saveUser();
+    this._changed();
   }
+  deleteUserPreset(name) { delete this.userPresets[name]; this._saveUser(); }
+  importPresets(list) {
+    for (const p of list) this.userPresets[p.name] = { bands: p.bands, preamp: p.preamp };
+    this._saveUser();
+  }
+  /** Current settings plus all user presets, as an .eqf library. */
+  exportEqf() {
+    const list = [{ name: this.state.preset && this.state.preset !== 'Custom' ? this.state.preset : 'SpotiAmp current', bands: this.state.bands, preamp: this.state.preamp }];
+    for (const [name, p] of Object.entries(this.userPresets)) if (name !== list[0].name) list.push({ name, ...p });
+    return buildEqf(list);
+  }
+
+  /** Status shown in the EQ graph: 'LIVE' (real audio) or 'VISUAL' (visualizer only). */
+  setStatus(st) { if (st !== this.status) { this.status = st; this.drawGraph(); } }
+
+  reset() { this.setValues({ bands: PRESETS.Flat, preamp: 0 }, 'Flat'); }
 
   /** Linear gain multiplier at a frequency (used by the simulated visualizer). */
   gainAt(freq) {
@@ -143,7 +212,7 @@ export class Equalizer {
     c.fillRect(0, 0, w * S, h * S);
     // preamp line
     const py = Math.round((0.5 - this.state.preamp / 24) * (h - 1));
-    c.fillStyle = '#0b3d1e';
+    c.fillStyle = COLORS.grid;
     c.fillRect(0, py * S, w * S, S);
     // smooth curve (Catmull-Rom through band points)
     const pts = this.state.bands.map((db, i) => [i / 9 * (w - 1), (0.5 - db / 24) * (h - 1)]);
@@ -157,10 +226,19 @@ export class Equalizer {
       const yy = Math.max(0, Math.min(h - 1, y));
       const a = prev ?? yy;
       for (let k = Math.min(a, yy); k <= Math.max(a, yy); k++) {
-        c.fillStyle = !this.state.on ? '#2a4a35' : k < 5 ? '#ff5a36' : k < 8 ? '#e3e34a' : '#1ed760';
+        c.fillStyle = !this.state.on ? COLORS.grid : k < 5 ? COLORS.hot : k < 8 ? COLORS.mid : COLORS.lit;
         c.fillRect(x * S, k * S, S, S);
       }
       prev = yy;
+    }
+    // status badge in the bottom-right corner
+    if (this.status) {
+      const label = this.status === 'LIVE' ? 'LIVE' : 'VISUAL ONLY';
+      const tw = label.length * 4;
+      c.fillStyle = COLORS.bg;
+      c.fillRect((w - tw - 3) * S, (h - 7) * S, (tw + 3) * S, 7 * S);
+      c.fillStyle = this.status === 'LIVE' ? COLORS.lit : COLORS.hot;
+      drawText(c, label, w - tw - 1, h - 6, S);
     }
   }
 }

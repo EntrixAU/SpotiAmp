@@ -7,8 +7,13 @@ A retro, late-90s desktop-player-style front end for **Spotify** that runs entir
 ## Features
 
 - **Main window**: 7-segment time display (click it to switch between elapsed and remaining), a scrolling bitmap-font title marquee, spectrum analyser / oscilloscope, volume, balance, seek bar, transport buttons, shuffle, and repeat (off / all / one).
-- **Equalizer**: 10 bands plus preamp, an EQ curve preview, 18 presets, and AUTO, which picks a preset from the artist's genre.
-- **Playlist editor**: virtualised list, multi-select (Shift/Ctrl), double-click or Enter to play, Delete to remove, sort/randomize/reverse, a jump-to-track box (J), running-time display, and a resize grip.
+- **Equalizer that really processes the sound**: 10 bands plus preamp, a curve preview, 18 built-in presets, AUTO (picks a preset from the artist's genre), your own saved presets, and import/export of classic **.EQF** preset files. The EQ also has a windowshade mode. For Spotify audio, see **Live EQ** below.
+- **Live EQ for Spotify** (desktop Chrome/Edge): routes your Spotify playback through the real equalizer, balance and visualizer.
+- **Visualization options**: spectrum or oscilloscope; normal, fire or line style; thick or thin bands; peaks; falloff speeds; dots, lines or solid scope. Right-click the visualizer.
+- **Playlist editor**: virtualised list, multi-select (Shift/Ctrl), double-click or Enter to play, Delete to remove, **drag to reorder** (or Alt+↑/↓), **queue a track to play next (Q)**, sort/randomize/reverse, jump to track (J), running-time display and a resize grip.
+- **Playlists**: save and reload named lists (Ctrl+S, then List → Saved lists), import and export **M3U/M3U8**, and **Save to Spotify** as a new Spotify playlist.
+- **Skins**: Graphite, Steel, Amber, Ocean and Synth (Ctrl+P → Preferences), including the LCD colours.
+- **Preferences** (Ctrl+P): skin, size, title scrolling, time remaining, track numbers, all visualizer settings, fade-out length.
 - **Library**: your playlists, Liked Songs, Spotify search, and opening any Spotify track, album or playlist link.
 - **Windows**: drag by the title bar with edge snapping. Docked windows move with the main window (Shift-drag to undock). Double-click a title bar for windowshade mode. Size can be auto-fit, 1x, 2x or 3x, and the layout is remembered.
 - **Playback**:
@@ -36,7 +41,7 @@ A retro, late-90s desktop-player-style front end for **Spotify** that runs entir
 ### Spotify platform limits you should know
 
 - **Premium is required** to play audio in the browser (Web Playback SDK). Without it, SpotiAmp falls back to controlling the Spotify device that's already active.
-- **The EQ and balance are visual-only for Spotify audio.** Spotify streams are DRM-protected and can't be routed through Web Audio, so in Spotify mode the EQ shapes the visualizer and the visualizer is simulated (it pulses with playback and follows the EQ and volume). In demo mode both work on real audio.
+- **Spotify audio needs Live EQ to be equalised.** Spotify streams are DRM-protected, so a page can't feed its own Spotify playback into Web Audio. Without Live EQ, the EQ and visualizer are visual-only in Spotify mode (the EQ graph shows **VISUAL ONLY**). In demo mode, everything always works on real audio.
 - **December 2026**: Development Mode was renamed to the **Personal** tier (same limits, no migration needed), and `GET /artists`, retired in February, works again. SpotiAmp uses it for the EQ's AUTO preset and fails quietly if it's unavailable.
 - **Development Mode API changes (February 2026)**:
   - SpotiAmp reads playlists from `/playlists/{id}/items` first and falls back to the older `/tracks` endpoint.
@@ -44,6 +49,21 @@ A retro, late-90s desktop-player-style front end for **Spotify** that runs entir
   - Search is limited to 10 results per type.
   - Spotify may only return tracks for playlists you own or collaborate on.
 - Local files in playlists can't be streamed through the API and are skipped.
+
+## Live EQ (real equalizer for Spotify)
+
+Desktop Chrome or Edge 109+ can capture another tab's audio and mute the original. SpotiAmp uses that:
+
+1. Click the EQ graph (or **O menu → Live EQ**) and press **1. Open audio engine**. A small pop-up opens. Press **Start audio engine** in it. Spotify playback moves to that pop-up.
+2. Back in SpotiAmp, press **2. Share engine audio**. In the browser's share dialog, choose the **Chrome Tab** called *SpotiAmp audio engine* and keep **Also share tab audio** on.
+
+The EQ graph then shows **LIVE**. The equalizer, preamp, balance and the real spectrum analyser now act on your Spotify music. The pop-up's own output is muted, so you only hear the processed sound.
+
+- Keep the pop-up open (it can be minimised). Closing it, pressing the browser's **Stop sharing**, or **Turn off Live EQ** moves playback back to the normal in-page player.
+- Allow pop-ups for the site if the browser blocks the engine window.
+- It adds a little latency and needs Premium, like all in-browser Spotify playback.
+- Not available in Firefox, Safari or mobile browsers. The EQ stays visual-only there.
+- The capture pipeline is covered by an automated test in a real (headed) Chromium. Playback of genuine Spotify DRM audio through it has not been tested by me, because that needs a real Premium account.
 
 ## Deploy to GitHub Pages
 
@@ -77,7 +97,7 @@ npm test
   - Spotify URL parsing
   - the playlist item format (`item` vs `track`)
   - the bitmap font
-  - EQ presets
+  - EQ presets, `.EQF` read/write round trip, M3U read/write
 - `tests/e2e-demo.test.mjs`: the whole UI in a real browser in demo mode:
   - playback, visualizer output and EQ
   - windows: docking, shade, sizing
@@ -89,6 +109,9 @@ npm test
   - token refresh
   - non-Premium fallback to remote control, and the device picker
   - the full PKCE redirect login, including rejection of a forged `state`
+  - queue (`POST /me/player/queue`), Save to Spotify, and the reconnect prompt when an old login lacks the new permission
+- `tests/e2e-features.test.mjs`: user EQ presets and `.EQF` import/export, EQ shade, visualizer options, drag reorder, queue, saved lists, M3U, skins and preferences, fade-out stop, wheel volume, marquee drag
+- `tests/e2e-live.test.mjs`: Live EQ end to end in a **headed** Chromium: the engine pop-up plays a tone, the main window captures it through tab capture, and the test checks that cutting the EQ really lowers the captured level. It needs a display, so it is skipped unless `DISPLAY` is set. Run everything with `xvfb-run -a npm test` (CI does this), or just this test with `npm run test:live`.
 
 ## Keyboard shortcuts
 
@@ -102,20 +125,34 @@ npm test
 | L | Open (playlists, liked songs, search, URL) |
 | J | Jump to track |
 | I | Track info |
+| Shift+V | Fade out and stop |
+| Ctrl+Z / Ctrl+B | First / last track |
+| Numpad 4 / 5 / 6 / 8 / 2 | Previous / Play / Next / Stop / Pause |
+| Mouse wheel on main window | Volume |
+| Q | Queue selected tracks to play next |
+| Alt+↑ / Alt+↓ | Move selected tracks up / down |
+| Ctrl+S / Ctrl+O | Save playlist / open a Spotify link |
+| Ctrl+T | Time elapsed / remaining |
+| Ctrl+P | Preferences |
 | Alt+G / Alt+E | Toggle equalizer / playlist editor |
 | Ctrl+D | Double size |
+
+Drag the scrolling title to scroll it by hand; click it for track info. Right-click the visualizer for its options.
 
 ## Project layout
 
 ```
 index.html            markup for the three windows
 config.js             optional hard-coded Spotify Client ID
-css/skin.css          the skin (an original "graphite + green" theme)
+css/skin.css          the skins (original themes; Graphite is the default)
 js/main.js            app wiring: modes, UI state, menus, dialogs, shortcuts
 js/auth.js            PKCE login, token refresh
 js/api.js             Web API client (+ 2026 endpoint fallbacks)
 js/players/           BasePlayer, SpotifyPlayer (SDK + remote), DemoPlayer + synth
-js/eq.js              equalizer window & presets
+js/eq.js              equalizer window, presets, .EQF files
+js/audio/             EQ filter chain (shared) and Live EQ capture
+engine.html, js/engine.js  the Live EQ audio-engine pop-up
+js/m3u.js             M3U import/export
 js/visualizer.js      spectrum / oscilloscope
 js/playlist.js        playlist editor list
 js/library.js         open dialog (playlists, liked, search, URL)

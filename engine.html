@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SpotiAmp audio engine</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/skin.css">
+  <script src="config.js"></script>
+  <style>
+    html, body { overflow: auto; -webkit-user-select: text; user-select: text; touch-action: auto; }
+    .engine { max-width: 440px; margin: 0 auto; padding: 12px; }
+    .engine .dialog { position: static; transform: none; width: 100%; }
+    .status { font: 12px "Consolas", "DejaVu Sans Mono", monospace; background: #000; color: var(--lit); padding: 8px; box-shadow: 0 0 0 1px #3d434d; margin: 10px 0; min-height: 34px; }
+    .status.err { color: #ff8b80; }
+  </style>
+</head>
+<body>
+  <div class="engine">
+    <div class="dialog" role="main">
+      <div class="titlebar"><div class="tb-stripes"></div><span class="tb-title">SPOTIAMP AUDIO ENGINE</span><div class="tb-stripes"></div></div>
+      <div class="dialog-body">
+        <p>This window plays your Spotify music so SpotiAmp can run it through its equalizer. <b>Keep it open</b> (you can move it out of the way).</p>
+        <div class="status" id="status">Click Start to connect to Spotify.</div>
+        <p class="muted">Then go back to SpotiAmp, press <b>2. Share engine audio</b> and choose the tab called <b>“SpotiAmp audio engine”</b> with <b>Also share tab audio</b> switched on.</p>
+      </div>
+      <div class="dialog-footer"><button class="btn primary" id="start">Start audio engine</button></div>
+    </div>
+  </div>
+  <script type="module" src="js/engine.js"></script>
+</body>
+</html>

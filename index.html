@@ -80,12 +80,13 @@
         <div class="tb-stripes"></div>
         <span class="tb-title">SPOTIAMP EQUALIZER</span>
         <div class="tb-stripes"></div>
+        <button class="tb-btn tb-shade" data-action="shade-eq" title="Toggle windowshade mode" aria-label="Windowshade equalizer"></button>
         <button class="tb-btn tb-close" data-action="close-eq" title="Close" aria-label="Close equalizer"></button>
       </div>
       <div class="body">
         <button class="tbtn eq-on" id="eq-on" aria-pressed="true" title="Enable equalizer">ON</button>
         <button class="tbtn eq-auto" id="eq-auto" aria-pressed="false" title="Auto-load preset per genre">AUTO</button>
-        <canvas id="eq-graph" title="EQ curve"></canvas>
+        <canvas id="eq-graph" title="EQ curve - click for Live EQ (process Spotify audio)"></canvas>
         <button class="tbtn eq-presets" id="eq-presets" title="Presets">PRESETS</button>
         <div class="eq-scale"><span>+12db</span><span>+0db</span><span>-12db</span></div>
         <div class="slider v eqs preamp" id="eq-pre" role="slider" tabindex="0" aria-label="Preamp" title="Preamp"><div class="fill"></div><div class="thumb"></div></div>

@@ -66,6 +66,8 @@ export class BasePlayer extends EventTarget {
   async next() {}
   async previous() {}
   async seek(_ms) {}
+  /** Play `track` after the current one (Spotify queue / demo up-next). */
+  async enqueue(_track) {}
   async setVolume(_v) {}
   async setShuffle(_on) {}
   async setRepeat(_mode) {}

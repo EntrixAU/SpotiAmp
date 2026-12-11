@@ -178,7 +178,6 @@ export class WindowManager {
   }
 
   toggleShade(name, force) {
-    if (name === 'eq') return; // the EQ has no shade mode here
     const w = this.wins[name];
     this.changeHeight(name, () => w.classList.toggle('shaded', force));
     this.save();

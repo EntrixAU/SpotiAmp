@@ -9,7 +9,17 @@ export const SCOPES = [
   'playlist-read-private',
   'playlist-read-collaborative',
   'user-library-read',
+  'playlist-modify-private',
+  'playlist-modify-public',
 ];
+
+/** Does the stored token carry a scope? (older logins may lack newer scopes) */
+export function hasScope(scope) {
+  const tok = getStoredToken();
+  if (!tok) return false;
+  if (!tok.scope) return true; // unknown: assume yes and let the API decide
+  return tok.scope.split(' ').includes(scope);
+}
 
 export const AUTH_URL = 'https://accounts.spotify.com/authorize';
 export const TOKEN_URL = 'https://accounts.spotify.com/api/token';

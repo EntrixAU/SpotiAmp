@@ -147,7 +147,31 @@ export class SpotifyApi {
     };
   }
 
+  /** Create a private playlist for the current user and add the tracks (2026 + legacy paths). */
+  async createPlaylist(name, uris, description = 'Saved from SpotiAmp') {
+    let pl;
+    try {
+      pl = await this.post('/me/playlists', { name, public: false, description });
+    } catch (e) {
+      if (![403, 404].includes(e.status)) throw e;
+      const me = await this.me();
+      pl = await this.post(`/users/${encodeURIComponent(me.id)}/playlists`, { name, public: false, description });
+    }
+    const spotifyUris = uris.filter((u) => /^spotify:(track|episode):/.test(u));
+    for (let i = 0; i < spotifyUris.length; i += 100) {
+      const chunk = spotifyUris.slice(i, i + 100);
+      try {
+        await this.post(`/playlists/${pl.id}/items`, { uris: chunk });
+      } catch (e) {
+        if (![403, 404].includes(e.status)) throw e;
+        await this.post(`/playlists/${pl.id}/tracks`, { uris: chunk });
+      }
+    }
+    return { id: pl.id, uri: pl.uri, name: pl.name, url: pl.external_urls?.spotify };
+  }
+
   // ---- player
+  queue(uri, deviceId) { return this.post('/me/player/queue', undefined, { uri, device_id: deviceId }); }
   playerState() { return this.get('/me/player', { additional_types: 'track,episode' }); }
   devices() { return this.get('/me/player/devices').then((r) => r?.devices || []); }
   transfer(deviceId, play = false) { return this.put('/me/player', { device_ids: [deviceId], play }); }

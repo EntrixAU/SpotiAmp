@@ -9,7 +9,23 @@ export const COLORS = {
   bg: '#000000',
   red: '#ff3b30',
   peak: '#c8ffd8',
+  mid: '#e3e34a',
+  hot: '#ff5a36',
+  grid: '#0b3d1e',
 };
+
+/** Re-read LCD colours from the active skin's CSS variables. */
+export function applySkinColors(root = document.documentElement) {
+  const cs = getComputedStyle(root);
+  const v = (name, fb) => (cs.getPropertyValue(name).trim() || fb);
+  COLORS.lit = v('--lit', '#1ed760');
+  COLORS.dim = v('--lcd-dim', '#04160a');
+  COLORS.bg = v('--lcd', '#000000');
+  COLORS.peak = v('--lcd-peak', '#c8ffd8');
+  COLORS.mid = v('--lcd-mid', '#e3e34a');
+  COLORS.hot = v('--lcd-hot', '#ff5a36');
+  COLORS.grid = v('--lcd-grid', '#0b3d1e');
+}
 
 /** Size a canvas to logical w x h with S device pixels per logical pixel. */
 export function setupCanvas(canvas, w, h) {
@@ -116,6 +132,12 @@ export class Marquee {
     this.offset = 0;
     this.scroll = true;
     this.lastStep = 0;
+    this.holdUntil = 0;
+  }
+  /** Manual scrolling (dragging the title). */
+  nudge(dx) {
+    this.offset -= dx;
+    this.holdUntil = performance.now() + 1500;
   }
   setText(text) {
     if (text === this.text) return;
@@ -135,14 +157,16 @@ export class Marquee {
     const y = Math.floor((this.h - GLYPH_H) / 2);
     if (this.override) { drawText(ctx, this.override, 2, y, S); return; }
     const full = layout(this.text).width;
-    if (!this.scroll || full <= this.w - 2) {
+    if (full <= this.w - 2 || (!this.scroll && now > this.holdUntil)) {
+      this.offset = 0;
       drawText(ctx, this.text, 2, y, S);
       return;
     }
     const sep = '  ***  ';
     const loop = this.text + sep;
     const loopW = layout(loop).width;
-    if (now - this.lastStep > 90) { this.offset = (this.offset + 1) % loopW; this.lastStep = now; }
+    if (now > this.holdUntil && now - this.lastStep > 90) { this.offset += 1; this.lastStep = now; }
+    this.offset = ((this.offset % loopW) + loopW) % loopW;
     drawText(ctx, loop + loop, 2 - this.offset, y, S);
   }
 }

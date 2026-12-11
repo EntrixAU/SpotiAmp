@@ -25,7 +25,7 @@ jobs:
       - name: Assemble static site
         run: |
           mkdir _site
-          cp -r index.html config.js .nojekyll css js assets _site/
+          cp -r index.html engine.html config.js .nojekyll css js assets _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

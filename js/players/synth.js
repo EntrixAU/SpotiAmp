@@ -1,3 +1,7 @@
+import { EqChain, EQ_FREQS } from '../audio/eq-chain.js';
+
+export { EQ_FREQS };
+
 // Procedural chiptune-ish synth used by demo mode. Every demo "track" is a seed
 // that deterministically generates tempo, key, chord progression and patterns.
 
@@ -19,7 +23,6 @@ const SCALES = {
 };
 const PROGS = [[0, 5, 3, 4], [0, 3, 4, 3], [0, 4, 5, 3], [5, 3, 0, 4], [0, 6, 5, 4]];
 
-export const EQ_FREQS = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
 
 const midiHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
@@ -67,26 +70,10 @@ export class SynthEngine {
     if (!AC) return null;
     const ctx = new AC();
     this.ctx = ctx;
-    this.pre = ctx.createGain();
-    this.filters = EQ_FREQS.map((f, i) => {
-      const b = ctx.createBiquadFilter();
-      b.type = i === 0 ? 'lowshelf' : i === EQ_FREQS.length - 1 ? 'highshelf' : 'peaking';
-      b.frequency.value = f;
-      b.Q.value = 1.1;
-      return b;
-    });
-    this.comp = ctx.createDynamicsCompressor();
-    this.analyser = ctx.createAnalyser();
-    this.analyser.fftSize = 2048;
-    this.analyser.smoothingTimeConstant = 0.6;
-    this.panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    this.master = ctx.createGain();
-    let node = this.pre;
-    for (const f of this.filters) { node.connect(f); node = f; }
-    node.connect(this.comp);
-    this.comp.connect(this.analyser);
-    if (this.panner) { this.analyser.connect(this.panner); this.panner.connect(this.master); } else this.analyser.connect(this.master);
-    this.master.connect(ctx.destination);
+    this.chain = new EqChain(ctx, { preampScale: 0.55 });
+    this.chain.connect(ctx.destination);
+    this.pre = this.chain.input;
+    this.analyser = this.chain.analyser;
     this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const ch = this.noise.getChannelData(0);
     for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
@@ -94,18 +81,11 @@ export class SynthEngine {
     return ctx;
   }
 
-  applyEq() {
-    if (!this.ctx) return;
-    const on = this.eq.on;
-    const t = this.ctx.currentTime;
-    this.pre.gain.setTargetAtTime(Math.pow(10, (on ? this.eq.preamp : 0) / 20) * 0.55, t, 0.02);
-    this.filters.forEach((f, i) => f.gain.setTargetAtTime(on ? this.eq.bands[i] : 0, t, 0.02));
-  }
+  applyEq() { this.chain?.applyEq(this.eq); }
   applyVolume() {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(this.volume * this.volume, t, 0.02);
-    if (this.panner) this.panner.pan.setTargetAtTime(this.balance, t, 0.02);
+    if (!this.chain) return;
+    this.chain.setGain(this.volume * this.volume);
+    this.chain.setBalance(this.balance);
   }
 
   /** Start playing `song` from `pos` seconds; `durationSec` used for fade-out. */

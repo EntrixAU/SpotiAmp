@@ -114,3 +114,38 @@ test('EQ presets and AUTO genre mapping', () => {
   assert.equal(presetForGenres(['dance pop']), 'Dance');
   assert.equal(presetForGenres([]), 'Flat');
 });
+
+import { parseEqf, buildEqf } from '../js/eq.js';
+import { toM3U, parseM3U } from '../js/m3u.js';
+
+test('EQF: build/parse round trip, Winamp byte scale (0 = +12 dB, 63 = -12 dB)', () => {
+  const presets = [
+    { name: 'Loud', bands: [12, 6, 0, -6, -12, 3, -3, 9, -9, 0], preamp: -4 },
+    { name: 'Flat', bands: new Array(10).fill(0), preamp: 0 },
+  ];
+  const bytes = buildEqf(presets);
+  assert.equal(String.fromCharCode(...bytes.slice(0, 31)), 'Winamp EQ library file v1.1\x1a!--');
+  assert.equal(bytes.length, 31 + 2 * 268);
+  assert.equal(bytes[31 + 257], 0, '+12 dB -> byte 0');
+  assert.equal(bytes[31 + 257 + 4], 63, '-12 dB -> byte 63');
+  const back = parseEqf(bytes.buffer);
+  assert.deepEqual(back.map((p) => p.name), ['Loud', 'Flat']);
+  back[0].bands.forEach((b, i) => assert.ok(Math.abs(b - presets[0].bands[i]) <= 0.25, `band ${i}: ${b}`));
+  assert.ok(Math.abs(back[0].preamp - -4) <= 0.25);
+  assert.throws(() => parseEqf(new TextEncoder().encode('nope').buffer), /Not a Winamp EQ/);
+});
+
+test('M3U: export and re-import keeps URIs and metadata; accepts open.spotify links', () => {
+  const tracks = [
+    { uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', title: 'Song - Remix', artist: 'Band', durationMs: 213000 },
+    { uri: 'demo:track:3', title: 'Midnight Transit', artist: 'Neon Harbor', durationMs: 124000 },
+  ];
+  const text = toM3U(tracks, 'Road trip');
+  assert.match(text, /^#EXTM3U\n#PLAYLIST:Road trip\n#EXTINF:213,Band - Song - Remix\nspotify:track:4uLU6hMCjMI75M1A2tKUQC\n/);
+  const r = parseM3U(text);
+  assert.equal(r.name, 'Road trip');
+  assert.deepEqual(r.entries[0], { uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', durationMs: 213000, artist: 'Band', title: 'Song - Remix' });
+  assert.equal(r.entries[1].uri, 'demo:track:3');
+  const r2 = parseM3U('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=1\r\nC:\\music\\file.mp3\n');
+  assert.deepEqual(r2.entries, [{ uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC' }]);
+});

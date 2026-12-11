@@ -41,6 +41,7 @@ export class DemoPlayer extends BasePlayer {
     this.state.khz = '';
     this._endTimer = null;
     this._history = [];
+    this.upNext = [];
   }
 
   async init() { this.emit({}); }
@@ -66,9 +67,23 @@ export class DemoPlayer extends BasePlayer {
     this._endTimer = setTimeout(() => this._onEnded(), Math.max(0, track.durationMs - s.position));
   }
 
+  /** Pop the next queued track that's still in the playlist (by uri). */
+  _takeQueued() {
+    while (this.upNext.length) {
+      const t = this.upNext.shift();
+      const i = this.queue.findIndex((q) => q.uri === t.uri);
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
+  async enqueue(track) { this.upNext.push(track); }
+
   _onEnded() {
     const s = this.state;
     if (s.repeat === 'track') return this._startAt(s.index, 0);
+    const q = this._takeQueued();
+    if (q >= 0) { this._history.push(s.index); return this._startAt(q, 0); }
     const n = this._nextIndex(1);
     if (n === -1) { this.engine.stopVoices(); this.emit({ status: 'stopped', position: 0 }); return; }
     this._history.push(s.index);
@@ -127,7 +142,8 @@ export class DemoPlayer extends BasePlayer {
   }
 
   async next() {
-    let n = this._nextIndex(1);
+    const q = this._takeQueued();
+    let n = q >= 0 ? q : this._nextIndex(1);
     if (n === -1) n = 0;
     if (this.state.index >= 0) this._history.push(this.state.index);
     this._startAt(n, 0, this.state.status === 'playing' || this.state.status === 'paused' ? this.state.status === 'playing' : true);
