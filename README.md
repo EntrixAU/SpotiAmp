@@ -67,11 +67,13 @@ The EQ graph then shows **LIVE**. The equalizer, preamp, balance and the real sp
 
 ## Deploy to GitHub Pages
 
-The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the site on every push to `main`.
+The site is plain static files, so GitHub Pages can serve the repository root directly.
 
-1. **Settings → Pages → Build and deployment → Source: GitHub Actions**. On a private repository, Pages needs a paid GitHub plan.
-2. Push to `main` (or run the workflow by hand). The site goes live at `https://<your-user>.github.io/SpotiAmp/`.
+1. **Settings → Pages → Build and deployment → Source: Deploy from a branch**, branch `main`, folder `/ (root)`. On a private repository, Pages needs a paid GitHub plan.
+2. Every push to `main` goes live at `https://<your-user>.github.io/SpotiAmp/` within a minute or two.
 3. Add that URL as a Redirect URI in the Spotify dashboard (see step 2 above).
+
+If you'd rather publish only the app files, set Source to **GitHub Actions** and run [`.github/workflows/pages.yml`](.github/workflows/pages.yml) (manual trigger; add `push` to its `on:` to run it on every push).
 
 Any static host works too: serve the repository root.
 

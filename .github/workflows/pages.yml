@@ -1,8 +1,9 @@
 name: Deploy to GitHub Pages
 
+# Pages for this repository is set to "Deploy from a branch" (main, root), which
+# publishes the site on every push without this workflow. Run this manually
+# only if Settings -> Pages -> Source is switched to "GitHub Actions".
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
           mkdir _site
           cp -r index.html engine.html config.js .nojekyll css js assets _site/
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
       - id: deployment
