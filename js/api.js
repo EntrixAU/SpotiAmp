@@ -1,5 +1,6 @@
 // Thin Spotify Web API client with token refresh, 429 back-off and
-// fallbacks for the February 2026 Development Mode endpoint changes.
+// fallbacks for the February 2026 endpoint changes (Development Mode, renamed
+// to the "Personal" tier in December 2026).
 export const API_BASE = 'https://api.spotify.com/v1';
 
 export class ApiError extends Error {
@@ -115,8 +116,23 @@ export class SpotifyApi {
 
   async track(id) { return normaliseTrack(await this.get(`/tracks/${id}`)); }
 
+  /**
+   * An artist's genres (used by the EQ's AUTO mode). GET /artists was retired for
+   * Development Mode apps in Feb 2026 and restored for the Personal tier in Dec 2026;
+   * try the single-artist path, then the batch path, and give up quietly.
+   */
+  async artistGenres(id) {
+    try {
+      return (await this.get(`/artists/${id}`))?.genres || [];
+    } catch (e) {
+      if (![403, 404].includes(e.status)) throw e;
+      const r = await this.get('/artists', { ids: id });
+      return r?.artists?.[0]?.genres || [];
+    }
+  }
+
   async search(q, types = ['track', 'album', 'playlist']) {
-    // Development Mode apps are capped at limit=10 since Feb 2026.
+    // Development Mode / Personal tier apps were capped at limit=10 in Feb 2026.
     const res = await this.get('/search', { q, type: types.join(','), limit: 10 });
     return {
       tracks: (res.tracks?.items || []).map(normaliseTrack).filter(Boolean),

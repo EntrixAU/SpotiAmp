@@ -195,6 +195,20 @@ test('legacy /tracks fallback, liked songs, search and add', async () => {
   await ctx.close();
 });
 
+test('EQ AUTO picks a preset from the artist genres (GET /artists, restored Dec 2026)', async () => {
+  const ctx = await loggedInContext();
+  const calls = await mockSpotify(ctx);
+  const page = await ctx.newPage();
+  await page.goto(server.url);
+  await page.waitForSelector('#library-dialog .results li');
+  await page.keyboard.press('Escape');
+  await page.click('#eq-auto');
+  await page.evaluate((st) => window.__sdk.player.emit('player_state_changed', st), sdkState(T('t1', 'Song One', 'Artist A', 200000)));
+  await waitFor(page, () => window.spotiamp.eq.state.preset === 'Rock');
+  assert.ok(calls.some((c) => c.path === '/artists/ar_t1'));
+  await ctx.close();
+});
+
 test('expired token is refreshed before calling the API', async () => {
   const ctx = await loggedInContext({ expired: true });
   const calls = await mockSpotify(ctx);

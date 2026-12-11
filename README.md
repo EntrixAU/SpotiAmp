@@ -31,12 +31,13 @@ A retro, late-90s desktop-player-style front end for **Spotify** that runs entir
    - put it in [`config.js`](config.js) so every visitor uses it.
 
    The Client ID is not a secret. SpotiAmp uses the Authorization Code flow with **PKCE**, so no client secret exists anywhere.
-5. Under **User Management**, add every Spotify account that will log in. Apps in Development Mode allow up to 5 users, and the app owner needs Premium.
+5. Under **User Management**, add every Spotify account that will log in. New apps are on the **Personal** tier (called Development Mode before December 2026): up to 5 users besides the owner, and the owner needs Premium.
 
 ### Spotify platform limits you should know
 
 - **Premium is required** to play audio in the browser (Web Playback SDK). Without it, SpotiAmp falls back to controlling the Spotify device that's already active.
 - **The EQ and balance are visual-only for Spotify audio.** Spotify streams are DRM-protected and can't be routed through Web Audio, so in Spotify mode the EQ shapes the visualizer and the visualizer is simulated (it pulses with playback and follows the EQ and volume). In demo mode both work on real audio.
+- **December 2026**: Development Mode was renamed to the **Personal** tier (same limits, no migration needed), and `GET /artists`, retired in February, works again. SpotiAmp uses it for the EQ's AUTO preset and fails quietly if it's unavailable.
 - **Development Mode API changes (February 2026)**:
   - SpotiAmp reads playlists from `/playlists/{id}/items` first and falls back to the older `/tracks` endpoint.
   - It reads both the `item` and the legacy `track` fields.

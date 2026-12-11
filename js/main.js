@@ -230,7 +230,7 @@ class App {
         auth.logout();
         toast('Spotify session expired - please connect again', { error: true });
       } else if (e.status === 403) {
-        toast('Spotify refused access. In Development Mode your account must be added under "Users and Access" in the Spotify dashboard.', { error: true, ms: 9000 });
+        toast('Spotify refused access. Personal-tier apps (formerly Development Mode) only allow accounts added under "User Management" in the Spotify dashboard.', { error: true, ms: 9000 });
       } else this._err(e);
       return false;
     }
@@ -370,7 +370,7 @@ class App {
       else if (this.api && t.artistIds?.[0]) {
         const id = t.artistIds[0];
         if (!this.genreCache.has(id)) {
-          try { this.genreCache.set(id, (await this.api.get(`/artists/${id}`)).genres || []); } catch { this.genreCache.set(id, []); }
+          try { this.genreCache.set(id, await this.api.artistGenres(id)); } catch { this.genreCache.set(id, []); }
         }
         genres = this.genreCache.get(id);
       }
@@ -667,7 +667,7 @@ class App {
         <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify Developer Dashboard</a> and create an app.</li>
         <li>Add this exact <b>Redirect URI</b>:<br><code id="setup-redirect"></code> <button class="btn" id="copy-redirect" style="min-width:0;padding:2px 8px;margin-left:4px">Copy</button></li>
         <li>Tick <b>Web API</b> and <b>Web Playback SDK</b>, save, and copy the app's <b>Client ID</b>.</li>
-        <li>In <b>User Management</b>, add the Spotify account(s) that will log in (Development Mode allows up to 5).</li>
+        <li>In <b>User Management</b>, add the Spotify account(s) that will log in (Personal-tier apps allow up to 5 besides the owner, and the owner needs Premium).</li>
       </ol>
       <div class="field"><label for="client-id">Client ID</label><input class="input" id="client-id" placeholder="32-character hex Client ID" autocomplete="off" spellcheck="false"></div>
       <p class="muted">The Client ID isn't secret - SpotiAmp uses PKCE so no client secret is ever needed. It is stored only in this browser. You can also hard-code it in <code>config.js</code>.</p>`;
