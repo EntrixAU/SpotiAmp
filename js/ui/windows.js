@@ -23,15 +23,78 @@ export class WindowManager {
     }
     this._applyZoom();
     if (saved?.pos) this._restore(saved); else this.defaultLayout();
+    this._phoneCheck();
     this._bind();
-    addEventListener('resize', () => {
+    const onResize = () => {
+      if (this._phoneCheck()) return;
       if (this.zoomMode === 'auto') {
         const before = this.zoom;
         this._applyZoom();
         if (Math.abs(before - this.zoom) > 0.001 && !this.userMoved) this.defaultLayout();
       }
       this.clampAll();
-    });
+    };
+    addEventListener('resize', onResize);
+    addEventListener('orientationchange', () => setTimeout(onResize, 250));
+    // iOS reports the final size after the toolbar animation only via visualViewport
+    globalThis.visualViewport?.addEventListener('resize', () => { if (this.phone) this._phoneCheck(); });
+  }
+
+  // --------------------------------------------------------------- phone layout
+  /** Safe-area insets (notch, home indicator) in CSS px. */
+  _insets() {
+    let probe = document.getElementById('safe-probe');
+    if (!probe) {
+      probe = document.createElement('div');
+      probe.id = 'safe-probe';
+      probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+      document.body.appendChild(probe);
+    }
+    const cs = getComputedStyle(probe);
+    return { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+  }
+
+  /** Portrait phone (or any narrow, tall window) with automatic sizing. */
+  _wantsPhone() {
+    return this.zoomMode === 'auto' && innerWidth <= 640 && innerHeight >= innerWidth * 1.15;
+  }
+
+  /**
+   * Phone mode: the windows are locked in one column that is exactly as wide as
+   * the screen; the playlist takes all the height that is left. Returns true if
+   * phone mode handled the layout.
+   */
+  _phoneCheck() {
+    const want = this._wantsPhone();
+    if (want !== !!this.phone) {
+      this.phone = want;
+      document.documentElement.classList.toggle('phone', want);
+      if (!want) { this._applyZoom(); this.defaultLayout(); return true; }
+    }
+    if (want) this.layoutPhone();
+    return want;
+  }
+
+  layoutPhone() {
+    const ins = this._insets();
+    const vw = innerWidth - ins.l - ins.r;
+    const vh = innerHeight - ins.t - ins.b;
+    // fill the width, unless the screen is too short for main + EQ + a usable playlist
+    const z = Math.max(0.5, Math.min(vw / W, vh / (MAIN_H + EQ_H + PL_MIN)));
+    this.zoom = z;
+    this.layoutKind = 'stacked';
+    document.documentElement.style.setProperty('--zoom', String(z));
+    const x = (ins.l + (vw - W * z) / 2) / z;
+    let y = ins.t / z;
+    const bottom = (ins.t + vh) / z;
+    for (const name of ['main', 'eq', 'pl']) {
+      const w = this.wins[name];
+      if (w.hidden) continue;
+      this.move(name, x, y);
+      if (name === 'pl' && !w.classList.contains('shaded')) w.style.height = Math.max(PL_MIN, Math.floor(bottom - y)) + 'px';
+      y += this.rect(name).h;
+    }
+    this.onLayout();
   }
 
   // --------------------------------------------------------------- geometry
@@ -67,6 +130,7 @@ export class WindowManager {
 
   setZoom(mode) {
     this.zoomMode = mode;
+    if (this._phoneCheck()) { this.save(); return; }
     this._applyZoom();
     this.userMoved = false;
     this.defaultLayout();
@@ -74,6 +138,7 @@ export class WindowManager {
   }
 
   defaultLayout() {
+    if (this.phone) { this.layoutPhone(); return; }
     const { w: vw, h: vh } = this.viewport();
     const m = this.wins;
     if (this.layoutKind === 'side' && vw >= 2 * W + 4) {
@@ -99,6 +164,7 @@ export class WindowManager {
   }
 
   clampAll() {
+    if (this.phone) return;
     const { w: vw, h: vh } = this.viewport();
     for (const name of Object.keys(this.wins)) {
       const r = this.rect(name);
@@ -171,8 +237,20 @@ export class WindowManager {
       const bar = win.querySelector('[data-drag]');
       bar.addEventListener('pointerdown', (e) => this._dragStart(e, name));
       bar.addEventListener('dblclick', (e) => {
-        if (e.target.closest('button')) return;
+        if (e.target.closest('button') || this._tapShaded) return;
         this.toggleShade(name);
+      });
+      // touch: own double-tap detection (dblclick is unreliable on phones)
+      let lastTap = 0;
+      bar.addEventListener('pointerup', (e) => {
+        if (e.pointerType !== 'touch' || e.target.closest('button')) return;
+        const now = performance.now();
+        if (now - lastTap < 350) {
+          lastTap = 0;
+          this._tapShaded = true;
+          setTimeout(() => { this._tapShaded = false; }, 500);
+          this.toggleShade(name);
+        } else lastTap = now;
       });
     }
   }
@@ -181,11 +259,11 @@ export class WindowManager {
     const w = this.wins[name];
     this.changeHeight(name, () => w.classList.toggle('shaded', force));
     this.save();
-    this.onLayout();
+    if (this.phone) this.layoutPhone(); else this.onLayout();
   }
 
   _dragStart(e, name) {
-    if (e.button > 0 || e.target.closest('button')) return;
+    if (this.phone || e.button > 0 || e.target.closest('button')) return;
     e.preventDefault();
     const bar = e.currentTarget;
     bar.setPointerCapture?.(e.pointerId);
@@ -252,7 +330,7 @@ export class WindowManager {
   setVisible(name, on) {
     this.wins[name].hidden = !on;
     this.save();
-    this.onLayout();
+    if (this.phone) this.layoutPhone(); else this.onLayout();
   }
 
   // --------------------------------------------------------------- persistence
@@ -286,6 +364,7 @@ export class WindowManager {
     for (const w of Object.values(this.wins)) { w.hidden = false; w.classList.remove('shaded'); }
     this.zoomMode = 'auto';
     this.userMoved = false;
+    if (this._phoneCheck()) { this.save(); return; }
     this._applyZoom();
     this.defaultLayout();
     this.save();

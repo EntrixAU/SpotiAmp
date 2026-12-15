@@ -20,7 +20,8 @@ A retro, late-90s desktop-player-style front end for **Spotify** that runs entir
   - **In this browser** via the Spotify Web Playback SDK (needs Spotify Premium).
   - **Remote control** of your other Spotify devices (phone, desktop app, speakers), with a device picker.
 - **Demo mode** works with no account. It plays procedurally generated chiptune tracks through Web Audio, so the EQ, balance and visualizer process real audio.
-- Media keys and OS media controls (Media Session API), keyboard shortcuts, and layouts for desktop and mobile.
+- **Phones**: in portrait the player fills the screen exactly, edge to edge, with the playlist taking the remaining height. See [On a phone](#on-a-phone).
+- Media keys and OS media controls (Media Session API, including the lock screen on phones) and keyboard shortcuts.
 
 ## Set up Spotify (about 2 minutes)
 
@@ -49,6 +50,32 @@ A retro, late-90s desktop-player-style front end for **Spotify** that runs entir
   - Search is limited to 10 results per type.
   - Spotify may only return tracks for playlists you own or collaborate on.
 - Local files in playlists can't be streamed through the API and are skipped.
+
+## On a phone
+
+Open the site in portrait and SpotiAmp switches to a phone layout:
+
+- The three windows are locked in one column exactly as wide as the screen. The playlist stretches to the bottom, clear of the notch and the home indicator.
+- Hiding or shading the EQ (double-tap its title bar) gives the playlist the extra space.
+- Rotating to landscape switches to the normal floating windows. Rotating back returns to the phone layout.
+
+Touch controls:
+
+| Gesture | Action |
+| --- | --- |
+| Tap a track | Select it |
+| Double-tap a track | Play it |
+| Swipe the playlist | Scroll (with momentum) |
+| Long-press a track | Track menu: play, play next, move up/down, remove… |
+| Long-press the player or EQ | Main menu (same as right-click) |
+| Double-tap a title bar | Windowshade |
+| Drag a slider | Volume, balance, seek, EQ bands |
+
+Taps that land just beside one of the small skin buttons still press it.
+
+**Add to Home Screen** (Safari: Share → Add to Home Screen; Chrome: ⋮ → Add to Home screen / Install app) to run SpotiAmp full screen with its own icon and no browser bars.
+
+Spotify playback on a phone: Spotify doesn't officially support its Web Playback SDK in mobile browsers. Where it doesn't start, SpotiAmp says so and works as a **remote control** for the Spotify app or another device (O menu → Devices…). Start something playing in the Spotify app, then control it from SpotiAmp. Live EQ isn't available on phones. Demo mode plays (with the real EQ) on phones too.
 
 ## Live EQ (real equalizer for Spotify)
 
@@ -113,6 +140,7 @@ npm test
   - the full PKCE redirect login, including rejection of a forged `state`
   - queue (`POST /me/player/queue`), Save to Spotify, and the reconnect prompt when an old login lacks the new permission
 - `tests/e2e-features.test.mjs`: user EQ presets and `.EQF` import/export, EQ shade, visualizer options, drag reorder, queue, saved lists, M3U, skins and preferences, fade-out stop, wheel volume, marquee drag
+- `tests/e2e-mobile.test.mjs`: phone emulation (iPhone SE, 15 Pro, 15 Pro Max, Pixel 7, Galaxy S9+) with real touch events. It checks that the layout fills the screen exactly, re-packing, rotation, safe-area insets, tap/double-tap/swipe with momentum, long-press menus, finger sliders, dialog scrolling and the web-app manifest
 - `tests/e2e-live.test.mjs`: Live EQ end to end in a **headed** Chromium: the engine pop-up plays a tone, the main window captures it through tab capture, and the test checks that cutting the EQ really lowers the captured level. It needs a display, so it is skipped unless `DISPLAY` is set. Run everything with `xvfb-run -a npm test` (CI does this), or just this test with `npm run test:live`.
 
 ## Keyboard shortcuts
@@ -155,6 +183,8 @@ js/eq.js              equalizer window, presets, .EQF files
 js/audio/             EQ filter chain (shared) and Live EQ capture
 engine.html, js/engine.js  the Live EQ audio-engine pop-up
 js/m3u.js             M3U import/export
+js/ui/touch.js        long-press menus and tap assist for touch screens
+manifest.webmanifest  installable web app (Add to Home Screen)
 js/visualizer.js      spectrum / oscilloscope
 js/playlist.js        playlist editor list
 js/library.js         open dialog (playlists, liked, search, URL)

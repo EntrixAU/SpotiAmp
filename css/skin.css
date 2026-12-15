@@ -500,3 +500,31 @@ select.input { padding: 4px 6px; }
 .steps .st { flex: 1; font: 12px "Consolas", "DejaVu Sans Mono", monospace; color: var(--muted); }
 .steps .st.ok { color: var(--lit); }
 .steps .st.err { color: #ff8b80; }
+
+/* ------------------------------------------------------------------ phones & touch */
+html, body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+/* Portrait phones: windows are locked in a screen-wide column (ui/windows.js). */
+html.phone .pl-resize { display: none; }
+html.phone .titlebar { cursor: default; }
+#toast { bottom: calc(18px + env(safe-area-inset-bottom)); }
+@media (pointer: coarse) {
+  .menu { max-width: calc(100vw - 16px); }
+  .menu-item { padding: 9px 18px 9px 26px; font-size: 14px; }
+  .menu-item.checked::before { left: 8px; }
+  .menu-head { padding: 8px 12px 4px; }
+  .dialog {
+    width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(100vh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  .dialog .titlebar { height: 30px; }
+  .dialog .titlebar .tb-btn { width: 22px; height: 22px; }
+  .dialog-body { padding: 12px; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .dialog-footer { padding: 8px 12px 12px; }
+  .btn { padding: 10px 14px; font-size: 13px; }
+  /* 16px stops iOS zooming into the page when a field is focused */
+  .input, .dialog select, .dialog input { font-size: 16px; }
+  .results { max-height: 52vh; touch-action: pan-y; }
+  .results li { padding: 10px 8px; font-size: 13px; }
+  .menu { touch-action: pan-y; }
+}

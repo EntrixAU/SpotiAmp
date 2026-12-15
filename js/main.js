@@ -7,6 +7,7 @@ import { setupCanvas, drawTime, drawStatus, drawSmallText, formatTime, formatClo
 import { drawText } from './font.js';
 import { Slider } from './ui/slider.js';
 import { WindowManager } from './ui/windows.js';
+import { installTouch } from './ui/touch.js';
 import { openMenu, openDialog, closeAllDialogs, isDialogOpen, isMenuOpen, toast, esc } from './ui/menu.js';
 import { Visualizer, FALLOFF } from './visualizer.js';
 import { Equalizer, PRESETS, presetForGenres, parseEqf } from './eq.js';
@@ -153,10 +154,14 @@ class App {
     document.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => this._winAction(b.dataset.action)));
     main.addEventListener('contextmenu', (e) => { e.preventDefault(); this.mainMenu({ x: e.clientX, y: e.clientY }); });
     $('#pl-list').addEventListener('contextmenu', (e) => { e.preventDefault(); this._plContext(e); });
+    for (const el of [$('#win-eq'), $('#win-pl .titlebar')]) {
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); this.mainMenu({ x: e.clientX, y: e.clientY }); });
+    }
 
     // activate SDK audio element on first gesture (needed on mobile/Safari)
     document.addEventListener('pointerdown', () => this.player?.activate?.(), true);
     document.addEventListener('keydown', (e) => this._keys(e));
+    installTouch(document);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.player?._poll?.(); });
 
     this._syncToggles();
@@ -631,8 +636,8 @@ class App {
 
   _plContext(e) {
     const P = this.pl;
-    const row = e.target.closest('.pl-row');
-    if (row && !P.sel.has(Number(row.dataset.i))) P.selectOnly(Number(row.dataset.i));
+    const i = P._rowFromEvent(e);
+    if (i >= 0 && !P.sel.has(i)) P.selectOnly(i);
     const first = [...P.sel][0];
     openMenu([
       { label: 'Play', disabled: first === undefined, action: () => this.playIndex(first) },
@@ -640,6 +645,8 @@ class App {
       { label: 'Track info…', disabled: first === undefined, action: () => this.trackInfo(P.tracks[first]) },
       { label: 'Open in Spotify', disabled: first === undefined || !P.tracks[first]?.uri.startsWith('spotify:'), action: () => window.open(`https://open.spotify.com/track/${P.tracks[first].id}`, '_blank', 'noopener') },
       { sep: true },
+      { label: 'Move up', key: 'Alt+↑', disabled: !P.sel.size, action: () => P.moveSelection(-1) },
+      { label: 'Move down', key: 'Alt+↓', disabled: !P.sel.size, action: () => P.moveSelection(1) },
       { label: 'Remove', key: 'Del', disabled: !P.sel.size, action: () => P.removeSelected() },
       { label: 'Crop', disabled: !P.sel.size, action: () => P.crop() },
     ], { x: e.clientX, y: e.clientY });

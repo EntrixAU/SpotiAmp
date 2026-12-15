@@ -177,10 +177,75 @@ export class PlaylistView {
     return i >= 0 && i < this.tracks.length && e.clientY >= rect.top ? i : -1;
   }
 
+  /**
+   * Touch: swipe scrolls (with momentum), tap selects, double-tap plays.
+   * Long-press (context menu) is handled globally by ui/touch.js.
+   */
+  _touch(e) {
+    const L = this.list;
+    cancelAnimationFrame(this._fling);
+    const scale = L.getBoundingClientRect().height / (L.clientHeight || 1) || 1;
+    const sy = e.clientY;
+    const t0 = this.top;
+    let moved = false;
+    let pos = t0;
+    let samples = [{ y: e.clientY, t: performance.now() }];
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientY - sy) < 8) return;
+      moved = true;
+      pos = Math.max(0, Math.min(this.maxTop, t0 - (ev.clientY - sy) / scale / ROW));
+      const top = Math.round(pos);
+      if (top !== this.top) { this.top = top; this.render(); }
+      samples.push({ y: ev.clientY, t: performance.now() });
+      if (samples.length > 6) samples = samples.slice(-6);
+    };
+    const up = (ev) => {
+      L.removeEventListener('pointermove', move);
+      L.removeEventListener('pointerup', up);
+      L.removeEventListener('pointercancel', up);
+      if (ev.type !== 'pointerup') return;
+      if (moved) {
+        // momentum: rows per ms from the last few samples
+        const a = samples[0];
+        const b = samples[samples.length - 1];
+        let v = b.t > a.t && performance.now() - b.t < 80 ? -(b.y - a.y) / scale / ROW / (b.t - a.t) : 0;
+        let last = performance.now();
+        const step = (now) => {
+          const dt = now - last;
+          last = now;
+          pos = Math.max(0, Math.min(this.maxTop, pos + v * dt));
+          v *= Math.pow(0.996, dt);
+          const top = Math.round(pos);
+          if (top !== this.top) { this.top = top; this.render(); }
+          if (Math.abs(v) > 0.002 && pos > 0 && pos < this.maxTop) this._fling = requestAnimationFrame(step);
+        };
+        if (Math.abs(v) > 0.01) this._fling = requestAnimationFrame(step);
+        return;
+      }
+      const i = this._rowFromEvent(ev);
+      if (i < 0) return;
+      const now = performance.now();
+      if (this._lastTap.i === i && now - this._lastTap.t < 400) {
+        this._lastTap = { i: -1, t: 0 };
+        this.onPlay(i);
+        return;
+      }
+      this._lastTap = { i, t: now };
+      this.sel = new Set([i]);
+      this.anchor = i;
+      this.cursor = i;
+      this.render(); this.onChange();
+    };
+    L.addEventListener('pointermove', move);
+    L.addEventListener('pointerup', up);
+    L.addEventListener('pointercancel', up);
+  }
+
   _bind() {
     const L = this.list;
     L.addEventListener('wheel', (e) => { e.preventDefault(); this.scrollBy(Math.sign(e.deltaY) * 3); }, { passive: false });
     L.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') { this._touch(e); return; }
       L.focus({ preventScroll: true });
       const i = this._rowFromEvent(e);
       if (i < 0) return;
@@ -196,13 +261,8 @@ export class PlaylistView {
       }
       this.cursor = i;
       this.render(); this.onChange();
-      if (e.pointerType === 'touch') {
-        const now = performance.now();
-        if (this._lastTap.i === i && now - this._lastTap.t < 400) { this._lastTap = { i: -1, t: 0 }; this.onPlay(i); }
-        else this._lastTap = { i, t: now };
-      }
       // mouse: drag selected rows to reorder (like the classic playlist editor)
-      if (e.pointerType !== 'touch' && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.button === 0) {
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey && e.button === 0) {
         let last = i;
         L.setPointerCapture?.(e.pointerId);
         const move = (ev) => {
@@ -213,14 +273,6 @@ export class PlaylistView {
         L.addEventListener('pointermove', move);
         L.addEventListener('pointerup', up);
         L.addEventListener('pointercancel', up);
-      }
-      // touch drag-to-scroll
-      if (e.pointerType === 'touch') {
-        const sy = e.clientY; const t0 = this.top;
-        const move = (ev) => { const zoom = L.getBoundingClientRect().height / L.clientHeight || 1; this.top = Math.round(t0 - (ev.clientY - sy) / zoom / ROW); this.render(); };
-        const up = () => { L.removeEventListener('pointermove', move); L.removeEventListener('pointerup', up); };
-        L.addEventListener('pointermove', move);
-        L.addEventListener('pointerup', up);
       }
     });
     L.addEventListener('dblclick', (e) => {
